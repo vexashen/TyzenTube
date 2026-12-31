@@ -2851,8 +2851,10 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
                  36.0f,
                  (needs_login || no_stream) ? gfx::Color::rgb(0xf5a524) : gfx::Color::rgb(0xe5484d),
                  gfx::Align::center);
-        if (!needs_login && !no_stream && !timed_out && !view.error.empty())
-            ui::paragraph(canvas.list, context.fonts.regular, view.error, 460.0f, 510.0f, 22.0f,
+        if (!needs_login && !no_stream && !timed_out)
+            ui::paragraph(canvas.list, context.fonts.regular, denied ?
+                "Try another video or check your account in Settings." :
+                "Check your connection and retry. If playback still fails, run System health in Settings.", 460.0f, 510.0f, 22.0f,
                           1000.0f, 30.0f, gfx::Color::rgb(0xaaaaaa), 3, gfx::Align::center);
         if (no_stream)
         {
@@ -2872,7 +2874,7 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
         }
         if (timed_out)
             ui::text(canvas.list, context.fonts.regular,
-                     "The stream did not answer in time. Details: /download0/hui/dev/yt.log",
+                     "Check your connection, then retry or choose a lower quality.",
                      gfx::kVirtualWidth * 0.5f, 520.0f, 24.0f, gfx::Color::rgb(0xaaaaaa),
                      gfx::Align::center);
         if (needs_login)
@@ -2892,9 +2894,10 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
             ui::text(canvas.list, context.fonts.semibold, action,960.0f,688.0f,23.0f,
                      gfx::Color::rgb(0xffffff),gfx::Align::center);
         }
-        const char *hint = needs_login ? "X: sign in      Circle: back" :
-            (denied && !context_.service.signed_in()) ? "X: retry      Triangle: sign in      Circle: back" :
-            "X: retry      Circle: back";
+        std::string hint=context.settings.swap_confirm ? "Circle   " : "Cross   ";
+        hint+=needs_login ? "Sign in" : "Retry";
+        if(!needs_login && denied && !context_.service.signed_in()) hint+="      Triangle   Sign in";
+        hint+=context.settings.swap_confirm ? "      Cross   Back" : "      Circle   Back";
         ui::text(canvas.list, context.fonts.regular, hint, gfx::kVirtualWidth * 0.5f, 625.0f, 24.0f,
                  gfx::Color::rgb(0xe4e4e4), gfx::Align::center);
         return;

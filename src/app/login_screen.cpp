@@ -146,7 +146,7 @@ void LoginScreen::draw(const Context &context, Frame &frame) const
     }
     else
     {
-        ui::text(canvas.list, context.fonts.regular, "Loading code...", panel.cx(), panel.cy(),
+        ui::text(canvas.list, context.fonts.regular, view.state==yt::Load::failed ? "Code unavailable" : "Loading code...", panel.cx(), panel.cy(),
                  28.0f, gfx::Color::rgb(0x555555), gfx::Align::center);
     }
 
@@ -172,7 +172,9 @@ void LoginScreen::draw(const Context &context, Frame &frame) const
     }
     else if (view.state == yt::Load::failed)
     {
-        const std::string error = view.error.empty() ? std::string("Sign-in failed") : view.error;
+        const std::string error = view.error.find("expired")!=std::string::npos
+            ? "This code expired. Request a new one."
+            : "Could not link your account. Check your connection and try again.";
         ui::text(canvas.list, context.fonts.regular, context.fonts.regular.font->fit(error,24,790), kColumnX, y, 24.0f,
                  youtube_theme().danger);
         ui::text(canvas.list, context.fonts.regular, "Square   Get a new code", kColumnX, y + 36.0f, 22.0f,

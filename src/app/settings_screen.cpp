@@ -515,7 +515,7 @@ SettingsScreen::SettingsScreen(Context &context) : context_(context)
     general.add_header("Hide content");
     add_flag(
         general, "Start screen", &S::start_screen,
-        "At start: \"Who's watching?\" with your accounts, or the sign-in QR code without one");
+        "Show the account picker or start with your guest search preference");
     add_flag(general, "Hide Shorts from Home", &S::hide_shorts_home);
     add_flag(general, "Hide Shorts from Subscriptions", &S::hide_shorts_subscriptions);
     add_flag(general, "Hide Shorts from History", &S::hide_shorts_history);
@@ -1560,7 +1560,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.35.0");
+            return std::string("TyzenTube   v1.36.1");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);

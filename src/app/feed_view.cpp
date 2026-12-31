@@ -53,6 +53,8 @@ FeedView::FeedView()
     // SmartTube's grid: five thumbnails a row, the duration bottom right.
     grid_.style.theme = card_theme();
     grid_.style.columns = 4;
+    // Clip scrolling media at the viewport without blending in the backdrop.
+    grid_.style.edge_fade = 0.f;
     grid_.style.gap_x = 30.0f;
     grid_.style.gap_y = 30.0f;
     grid_.style.card.art_aspect = 16.0f / 9.0f;
@@ -232,11 +234,12 @@ void FeedView::refresh_thumbnails(const Context &context,float dt)
             const std::uint32_t branded = context.thumbs.texture(brand.thumbnail_url,rank);
             if (branded != 0)
             {
-                card.update_art(branded,dt,context.settings.reduced_motion);
+                card.texture = branded;
                 continue;
             }
         }
-        card.update_art(context.thumbs.texture(url,rank),dt,context.settings.reduced_motion);
+        // A list refresh can restart the reveal even for cached pictures.
+        card.texture = context.thumbs.texture(url,rank);
         if (portrait_ && card.texture != 0)
         {
             const float aspect = context.thumbs.aspect(url);
@@ -258,9 +261,11 @@ void FeedView::draw(ui::Canvas &canvas, const Context &context) const
             return;
         }
         else if (state_ == yt::Load::failed)
-            text = error_.empty() ? "No connection" : error_;
+            text = error_.find("403")!=std::string::npos ? "YouTube declined this request. Try signing in." :
+                   error_.find("login")!=std::string::npos ? "Sign in from Settings to see this section." :
+                   "Could not load videos. Check your connection and reopen this section.";
         else
-            text = empty_text_.empty() ? "Nothing here" : empty_text_;
+            text = empty_text_.empty() ? "No videos to show yet" : empty_text_;
         ui::text(canvas.list, context.fonts.regular, text, bounds.cx(), bounds.y + 60.0f, 30.0f,
                  kMuted, gfx::Align::center);
         return;

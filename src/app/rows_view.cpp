@@ -404,11 +404,8 @@ void RowsView::draw(ui::Canvas &canvas) const
         const gfx::Rect &at = row->shelf.bounds();
         if (at.y + at.h - scroll < bounds_.y - 40.0f || at.y - scroll > bounds_.y + bounds_.h)
             continue;
-        // Leanback dims every row but the one with the focus.
-        const bool lit = !active_ || static_cast<int>(i) == focus_row_;
-        canvas.list.push_opacity(lit ? 1.0f : 0.85f);
+        // Focus is conveyed by the ring and lift. Keep artwork at full opacity.
         row->shelf.draw(canvas);
-        canvas.list.pop_opacity();
     }
     canvas.list.pop_transform();
     canvas.list.pop_clip();

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "app/app.hpp"
+#include "app/icons.hpp"
 #include "app/home_screen.hpp"
 
 #include "yt/qr.hpp"
@@ -2108,9 +2109,14 @@ void App::decide_start()
     const auto accounts = service_.saved_accounts();
     if (accounts.empty() && !service_.signed_in())
     {
-        service_.request_sign_in();
-        login_return_ = current_ == kLoginScreen ? previous_tab() : current_;
-        show(kLoginScreen);
+        if(service_.has_token()) return;
+        std::string choice;
+        if(!data_root_.empty() && save::read_file(data_root_+"/welcome.txt",&choice,16))
+        {
+            if(choice=="guest") show(kSearchScreen);
+            if(choice=="guest") return;
+        }
+        welcome_open_=true;
         return;
     }
     if (!accounts.empty())
@@ -2118,9 +2124,39 @@ void App::decide_start()
         picker_open_ = true;
         picker_focus_ = 0;
         for (std::size_t i = 0; i < accounts.size(); ++i)
-            if (accounts[i].active)
-                picker_focus_ = static_cast<int>(i);
+            if (accounts[i].active) picker_focus_=static_cast<int>(i);
     }
+}
+
+void App::draw_welcome(ui::Canvas &canvas) const
+{
+    if(!welcome_open_) return;
+    auto &list=canvas.list;
+    const auto bg=gfx::Color::rgb(0x0b0b14),ink=gfx::Color::rgb(0xfffaff);
+    const auto soft=gfx::Color::rgb(0xd3cfdc),pink=gfx::Color::rgb(0xff8299);
+    list.rounded_rect({0,0,1920,1080},0,bg);
+    if(auto art=icon_texture("cinema"))
+        list.image(art,{320,0,1920,1080},gfx::kFullUv,ink,0);
+    list.gradient_rect_h({320,0,1450,1080},0,bg,bg.with_alpha(.05f));
+    list.gradient_rect({0,500,1920,580},0,bg.with_alpha(0),bg);
+    list.rounded_rect({166,192,7,26},3,pink);
+    ui::text(list,fonts_.semibold,"WELCOME TO TYZENTUBE",191,215,25,pink);
+    ui::text(list,fonts_.display,"Your screen, your way",160,332,76,ink);
+    ui::text(list,fonts_.regular,"Search for videos as a guest, or sign in to see your",166,410,32,soft);
+    ui::text(list,fonts_.regular,"subscriptions, history and recommendations.",166,457,32,soft);
+    for(int i=0;i<2;++i)
+    {
+        const float x=i ? 590.f : 166.f, w=i ? 250.f : 400.f;
+        const bool active=welcome_pick_==i;
+        list.rounded_rect({x,536,w,88},44,active ? ink : gfx::Color::rgb(0x332c40));
+        ui::text(list,fonts_.semibold,i ? "Sign in" : "Search as guest",x+w/2,591,31,active ? bg : ink,gfx::Align::center);
+    }
+    ui::text(list,fonts_.semibold,welcome_pick_ ? "Link your account using a code on your phone." :
+        "You can sign in later from Settings.",166,690,25,soft);
+    list.rounded_rect({166,758,810,2},1,ink.with_alpha(.17f));
+    ui::text(list,fonts_.semibold,settings_.swap_confirm ? "Circle   Select" : "Cross   Select",166,829,25,ink);
+    ui::text(list,fonts_.semibold,settings_.reduced_motion ? "Square   Reduced motion on" : "Square   Reduced motion off",432,829,25,pink);
+    ui::text(list,fonts_.regular,"Independent PS5 homebrew. Some videos require a YouTube account.",166,910,23,soft);
 }
 
 // The picker's tiles: each saved account, then "Add account".
@@ -2278,6 +2314,38 @@ const InputFrame &App::gate_input(const InputFrame &input, float dt)
         return locked_input_;
     }
     decide_start();
+    if(welcome_open_)
+    {
+        if(input.nav==Direction::left || input.nav==Direction::right)
+        {
+            welcome_pick_=input.nav==Direction::right ? 1 : 0;
+            feedback_.play(audio::Cue::focus);
+        }
+        if(input.is_pressed(Action::west))
+        {
+            settings_.reduced_motion=!settings_.reduced_motion;
+            save_delay_=kSaveDelay;
+        }
+        if(input.is_pressed(Action::confirm) || input.is_pressed(Action::back))
+        {
+            welcome_open_=false;
+            rail_focused_=false;
+            if(welcome_pick_ && !input.is_pressed(Action::back))
+            {
+                service_.request_sign_in();
+                login_return_=current_;
+                show(kLoginScreen);
+            }
+            else
+            {
+                if(!data_root_.empty()) save::write_atomic(data_root_+"/welcome.txt","guest");
+                show(kSearchScreen);
+            }
+        }
+        locked_input_=InputFrame{};
+        locked_input_.connected=input.connected;
+        return locked_input_;
+    }
     if (picker_open_)
     {
         handle_picker(input);
@@ -2321,7 +2389,7 @@ const InputFrame &App::gate_input(const InputFrame &input, float dt)
 void App::update(const InputFrame &raw_input, float dt)
 {
     static_cast<HomeScreen&>(*screens_[kHomeScreen]).full_home(current_==kHomeScreen);
-    if(started_ && release_delay_>0 && current_!=kPlayerScreen && !data_root_.empty())
+    if(started_ && !welcome_open_ && release_delay_>0 && current_!=kPlayerScreen && !data_root_.empty())
     {
         release_delay_-=dt;
         if(release_delay_<=0 && settings_.auto_check_updates &&
@@ -3309,6 +3377,7 @@ void App::draw_chrome(Frame &frame)
     card_menu_.draw(overlay, fonts_);
     draw_prompt(overlay);
     draw_picker(overlay);
+    draw_welcome(overlay);
     draw_log_qr(overlay);
     draw_diagnostics(overlay);
     toasts_.draw(overlay);

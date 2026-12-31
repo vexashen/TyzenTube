@@ -522,6 +522,7 @@ int main(int argc, char **argv)
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        if(std::getenv("TYZEN_WELCOME")) app.preview_welcome();
         app.compose(renderer);
         renderer.present(framebuffer, width, height);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);

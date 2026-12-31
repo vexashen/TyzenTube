@@ -95,6 +95,7 @@ class App
     // Starts the first feed request once the app is on screen.
     void start();
     void finish_session();
+    void preview_welcome() { if(touring_) welcome_open_=true; }
     bool diagnostics_open() const { return diag_open_; }
     void set_version(std::string version);
 
@@ -249,6 +250,9 @@ class App
     void draw_log_qr(ui::Canvas &canvas) const;
     // The start screen (YouTube TV's): decided once, a moment after start.
     bool start_decided_ = false;
+    bool welcome_open_=false;
+    int welcome_pick_=0;
+    void draw_welcome(ui::Canvas &canvas) const;
     bool picker_open_ = false; // "Who's watching?"
     int picker_focus_ = 0;
     void decide_start();

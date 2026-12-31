@@ -1,9 +1,10 @@
-# TyzenTube 1.35.0 · Release readiness candidate
+# TyzenTube 1.36.1
 
-- Account switches and token imports defer replacing the saved session until refresh succeeds. A rejected candidate cannot delete the prior session. A revoked grant can still require sign-in.
-- Saves keep the previous destination on a failed rename. Settings and each profile can fall back to their last validated copy. Older recognized settings migrate on startup. A normal app exit flushes pending settings. An interrupted launch defers the update check to 30 seconds.
-- General includes an automatic GitHub release check toggle. The default check runs after 12 seconds outside the player. Settings → Updates can check on demand. Only published releases trigger notifications. Installation remains manual because this build does not ship an installer helper.
-- Settings → Developer → System health and diagnostics shows live metrics, account state and previous exit status. Network tests contact external services. The report stays local unless Triangle is pressed to upload it for QR sharing.
-- Includes the v1.33 playback controls and preload changes and v1.34 decoder, buffer and retry fixes.
+- Keep video and playlist artwork opaque during grid refreshes, scrolling and shelf navigation.
+- Choose Search as guest or Sign in when starting without a saved account. Guest mode opens Search again on the next launch.
+- Toggle reduced motion with Square on the welcome screen.
+- Get clearer recovery instructions for loading, sign-in and playback errors.
 
-Before public release, verify switching real accounts, a forced exit, storage errors, update notices, dashboard metrics and sustained playback on a PS5. An interrupted exit marker is not a crash diagnosis.
+Extract TyzenTube-PS5-1.36.1.zip into /data/homebrew/ and check for PPSA97425/eboot.bin. Back up existing data first. Keep older installations under other IDs separate. Account sessions do not automatically migrate across title IDs.
+
+This independent PS5 homebrew client derives from animatian112/ytps5-sponsorblock and haasele/ytps5. See README.md and the bundled license notices. Console testing is pending.
