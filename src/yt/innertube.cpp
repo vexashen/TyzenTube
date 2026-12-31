@@ -41,7 +41,6 @@ namespace
 // ---- protocol constants ---------------------------------------------------------------------
 
 constexpr const char *kBaseUrl = "https://www.youtube.com/youtubei/v1/";
-constexpr const char *kApiKey = "?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 constexpr const char *kTvClientName = "TVHTML5";
 // Mirrors yt-dlp master `_base.py`'s `tv` block: the Cobalt TVHTML5 version a
 // maintained client ships. A stale one answers 400/410, which drops the caller
@@ -2975,7 +2974,7 @@ struct InnerTube::Impl
     {
         std::string out = kBaseUrl;
         out += endpoint;
-        out += kApiKey;
+        out += "?prettyPrint=false";
         return out;
     }
 
