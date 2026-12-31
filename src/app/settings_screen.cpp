@@ -235,6 +235,22 @@ const char *sb_scope_description(int scope)
 
 const TourStep kTour[] = {
     {1.0f, 0, Direction::none, "tiles"},
+    {0.3f, 0, Direction::right, nullptr},
+    {0.3f, 0, Direction::down, nullptr},
+    {0.3f, 0, Direction::down, nullptr},
+    {0.3f, 0, Direction::down, nullptr},
+    {0.3f, 0, Direction::down, nullptr},
+    {0.3f, 0, Direction::down, nullptr},
+    {0.4f, hui::action_bit(Action::confirm), Direction::none, nullptr},
+    {0.6f, 0, Direction::none, "about"},
+    {0.3f, hui::action_bit(Action::back), Direction::none, nullptr},
+    {0.4f, 0, Direction::none, "about-return"},
+    {0.3f, 0, Direction::up, nullptr},
+    {0.3f, 0, Direction::up, nullptr},
+    {0.3f, 0, Direction::up, nullptr},
+    {0.3f, 0, Direction::up, nullptr},
+    {0.3f, 0, Direction::up, nullptr},
+    {0.3f, 0, Direction::left, nullptr},
     {0.7f, 0, Direction::right, nullptr},
     {0.4f, 0, Direction::right, nullptr},
     {0.4f, hui::action_bit(Action::confirm), Direction::none, nullptr},
@@ -1012,6 +1028,7 @@ void SettingsScreen::enter()
         }
     code_until_ = 0.0f;
     open_ = -1;
+    about_ = false;
     wants_rail_ = false;
 }
 
@@ -1117,12 +1134,7 @@ void SettingsScreen::activate(int id)
     }
     if (id == kAbout)
     {
-        context_.toasts.push(ui::StatusKind::info, "TyzenTube for PS5",
-                             "Unofficial PS5 port in the style of SmartTube (MIT, (c) yuliskov), "
-                             "built on ytps5. SponsorBlock segments from sponsor.ajay.app "
-                             "(CC BY-NC-SA 4.0). Emoji: Twemoji (CC-BY 4.0). Player code "
-                             "runs in QuickJS-ng with yt-dlp's EJS solver.",
-                             10.0f);
+        about_ = true;
         return;
     }
     if (id == kSaveAccount)
@@ -1326,7 +1338,12 @@ void SettingsScreen::update(const InputFrame &input, float dt, ui::Feedback &fee
     wants_rail_ = false;
     if (open_ == 0)
         rebuild_accounts(); // a switch or a new sign-in changes the list
-    if (open_ < 0)
+    if (about_)
+    {
+        if (input.is_pressed(Action::back))
+            about_ = false;
+    }
+    else if (open_ < 0)
         update_grid(input, feedback);
     else
     {
@@ -1535,7 +1552,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const Tile &tile = tiles_[static_cast<std::size_t>(open_)];
         const auto coral = gfx::Color::rgb(0xff8395);
         const auto white = gfx::Color::rgb(0xfaf8ff);
-        list.gradient_rect_h({112,0,1808,1080},0,gfx::Color::rgb(0x181525),gfx::Color::rgb(0x0b0b13));
+        list.gradient_rect_h({0,0,gfx::kVirtualWidth,gfx::kVirtualHeight},0,gfx::Color::rgb(0x181525),gfx::Color::rgb(0x0b0b13));
         list.rounded_rect({612,160,1160,812},32,gfx::Color::rgb(0xffffff,.045f));
         list.rounded_rect({kGridX,202,92,92},26,gfx::Color::rgb(0x69304b));
         const gfx::Rect icon{kGridX+21,223,50,50};
@@ -1560,12 +1577,41 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.36.3");
+            return std::string("TyzenTube   v1.36.4");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);
     const auto white = gfx::Color::rgb(0xfaf8ff);
-    list.gradient_rect_h({112,0,1808,1080},0,gfx::Color::rgb(0x16121f),gfx::Color::rgb(0x0b0b13));
+    list.gradient_rect_h({0,0,gfx::kVirtualWidth,gfx::kVirtualHeight},0,gfx::Color::rgb(0x16121f),gfx::Color::rgb(0x0b0b13));
+    if (about_)
+    {
+        const gfx::VerbatimText verbatim;
+        const auto muted = gfx::Color::rgb(0xc5c1d3);
+        const auto &f = context.fonts;
+        list.gradient_rect_h({160,145,504,790},36,gfx::Color::rgb(0x361c32),gfx::Color::rgb(0x211929));
+        app::draw_icon(list,"logo",{210,208,112,112},white);
+        ui::text(list,f.semibold,"ABOUT",216,389,22,coral);
+        ui::text(list,f.display,"TyzenTube",214,464,61,white);
+        ui::text(list,f.semibold,version_label.substr(version_label.find('v')),216,516,28,coral);
+        ui::paragraph(list,f.regular,"An independent YouTube client for PS5 homebrew.",216,604,27,394,38,muted,3);
+        ui::text(list,f.semibold,"github.com/vexashen/TyzenTube",216,774,23,white);
+        ui::text(list,f.regular,"GPL-3.0-or-later",216,816,23,muted);
+        ui::text(list,f.semibold,"Credits",722,208,46,white);
+        const auto credit = [&](float y, const char *role, const char *detail) {
+            ui::text(list,f.semibold,role,722,y,23,coral);
+            ui::paragraph(list,f.regular,detail,722,y+35,24,1030,29,white,2);
+        };
+        credit(279,"PS5 client","ytps5-sponsorblock by animatian112, based on ytps5 by haasele");
+        credit(385,"Native interface and graphics","BlackBearReloaded and contributors · ps5-homebrew-ui, ps5-opengl and boilerplate");
+        credit(491,"Design and icons","SmartTube icons by yuliskov (MIT) · Inspiration from VacuumTube by shy1132 (MIT)");
+        credit(597,"Playback","FFmpeg, QuickJS-ng and the yt-dlp EJS project");
+        credit(703,"Community services","SponsorBlock by Ajay Ramachandran (data CC BY-NC-SA 4.0), DeArrow and Return YouTube Dislike");
+        credit(809,"Artwork and typography","Twemoji (CC BY 4.0), Inter, Google Sans Flex and Noto Sans");
+        ui::text(list,f.regular,"Full credits and licenses are in the app’s notices folder.",722,925,23,muted);
+        ui::text(list,f.semibold,context.settings.swap_confirm ? "Cross   Back to Settings" : "Circle   Back to Settings",
+                 160,1004,24,white);
+        return;
+    }
     list.rounded_rect({kGridX,96,8,51},4,coral);
     ui::text(list,context.fonts.display,"Settings",kGridX+30,140,51,white);
     ui::text(list,context.fonts.semibold,version_label,kGridX+480,134,25,coral,gfx::Align::right);

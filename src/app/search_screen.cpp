@@ -519,7 +519,7 @@ void SearchScreen::draw_chips(ui::Canvas &canvas, const Context &context) const
     if (chips_.empty() || context.fonts.regular.font == nullptr)
         return;
     const bool active = spot_ == Spot::suggestions;
-    constexpr float kY = 548.0f;
+    constexpr float kY = 520.0f; // 30 px between the chips and the keyboard panel.
     constexpr float kHeight = 50.0f;
     constexpr float kSize = 24.0f;
     constexpr float kPad = 22.0f;

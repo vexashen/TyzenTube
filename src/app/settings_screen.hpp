@@ -33,7 +33,7 @@ class SettingsScreen final : public Screen
     }
     const char *hint() const override
     {
-        return open_ >= 0 ? "Circle back to the tiles   Options quit"
+        return about_ || open_ >= 0 ? "Circle back to the tiles   Options quit"
                           : "Cross open   Left: menu   Options quit";
     }
     // Left past the first tile of a row hands the focus to the sidebar.
@@ -43,7 +43,7 @@ class SettingsScreen final : public Screen
     }
     bool uses_back() const override
     {
-        return open_ >= 0;
+        return about_ || open_ >= 0;
     }
     void enter() override;
     void update(const InputFrame &input, float dt, ui::Feedback &feedback) override;
@@ -123,6 +123,7 @@ class SettingsScreen final : public Screen
     Context &context_;
     std::vector<Tile> tiles_;
     int focus_ = 0;
+    bool about_ = false;
     int open_ = -1; // the tile whose options are on screen, -1 for the grid
     bool wants_rail_ = false;
     float clock_ = 0.0f;
