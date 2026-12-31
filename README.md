@@ -6,15 +6,15 @@
 
 [Releases](https://github.com/vexashen/TyzenTube/releases) · [Controller guide](#controller-guide) · [Build instructions](#build-and-package) · [Report a problem](https://github.com/vexashen/TyzenTube/issues)
 
-| Release candidate | Title ID | Console version | Section |
+| Version | Title ID | Console version | Section |
 | --- | --- | --- | --- |
 | 1.36.4 | `PPSA97425` | `01.036.004` | Media |
 
 
-See the [1.36 onboarding and accessibility changes](release/NOTES.md). This build is a console test candidate.
+See the [1.36 onboarding and accessibility changes](release/NOTES.md).
 
 On first launch, choose **Search as guest** or **Sign in**. Press Square to toggle reduced motion before continuing. Guest mode remembers your choice. You can connect an account later in Settings.
-**Testing status** — The native build, archive and host previews have been checked. This candidate needs console testing before distribution. This project requires a PS5 homebrew environment that can mount native application folders.
+**Testing status** — The native build, archive and host previews have been checked. The maintainer tested version 1.36.4 on PS5. This project requires a PS5 homebrew environment that can mount native application folders.
 
 ## Highlights
 
@@ -30,7 +30,7 @@ On first launch, choose **Search as guest** or **Sign in**. Press Square to togg
 
 These desktop renders use sample content. Startup time depends on stream availability, network conditions and the decoder. Preloading is optional under Settings → Developer.
 
-## Install the release candidate
+## Install TyzenTube
 
 Choose **TyzenTube-PS5-1.36.4.zip** from the release assets when available. GitHub’s automatic source archives do not include the executable.
 

@@ -10,4 +10,8 @@
 
 Extract TyzenTube-PS5-1.36.4.zip into /data/homebrew/ and check for PPSA97425/eboot.bin. Back up existing data first. Keep older installations under other IDs separate. Account sessions do not automatically migrate across title IDs.
 
-This independent PS5 homebrew client derives from animatian112/ytps5-sponsorblock and haasele/ytps5. See README.md and the bundled license notices. Console testing is pending.
+This independent PS5 homebrew client derives from animatian112/ytps5-sponsorblock and haasele/ytps5. See README.md and the bundled license notices. The maintainer tested this build on PS5.
+
+SHA-256 for the install ZIP
+
+`09e3e8d5eb656a54b6e3c1323390d2fcbd54333d779e8446fc8ab79f57c2d673`
