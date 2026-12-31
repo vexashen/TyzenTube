@@ -1,0 +1,582 @@
+// ps5-homebrew-ui - Component: Card.
+// Copyright (C) 2026 BlackBearReloaded
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ui/components/card.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+namespace hui::ui
+{
+
+using gfx::Color;
+using gfx::Rect;
+
+namespace
+{
+
+const Color kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+
+// Languages whose surfaces draw their own edge inside the rectangle: the
+// picture is set inside that edge instead of covering it.
+bool framed(const Theme &theme)
+{
+    return theme.style == SurfaceStyle::bevel || theme.style == SurfaceStyle::pixel ||
+           theme.corner == Corner::pixel;
+}
+
+// Languages in which elevation is a soft shadow. The others (offset shadows,
+// outlines, pixels, pen strokes) say "focused" with their ring alone.
+bool casts_soft_shadow(const Theme &theme)
+{
+    return theme.style == SurfaceStyle::flat || theme.style == SurfaceStyle::soft ||
+           theme.style == SurfaceStyle::gloss || theme.style == SurfaceStyle::glass;
+}
+
+// Painter::focus_ring lights these styles with a glow, and a glow is filled:
+// over a picture it would tint the picture. The card splits it instead, the
+// light under the art and the stroke over it.
+bool ring_has_light(const Theme &theme)
+{
+    return theme.style == SurfaceStyle::glow ||
+           ((theme.style == SurfaceStyle::soft || theme.style == SurfaceStyle::gloss ||
+             theme.style == SurfaceStyle::glass) &&
+            theme.focus.a > 0.9f);
+}
+
+// The corner a picture needs so it stays inside the themed outline.
+float image_radius(const Theme &theme, const Rect &image, float radius)
+{
+    const float limit = std::min(image.w, image.h) * 0.5f;
+    if (framed(theme))
+        return 0.0f;
+    // A circle of this radius touches the 45 degree cut from the inside.
+    if (theme.corner == Corner::chamfer)
+        return std::min(radius * 1.71f, limit);
+    return std::min(radius, limit);
+}
+
+// The part of `uv` that fills a rectangle of another shape without
+// stretching: the middle of the picture, cropped ("cover" fit).
+Rect cover_uv(const Rect &uv, float image_aspect, const Rect &target)
+{
+    if (target.h <= 0.0f || image_aspect <= 0.0f)
+        return uv;
+    const float wanted = target.w / target.h;
+    Rect out = uv;
+    if (wanted > image_aspect)
+    {
+        const float keep = image_aspect / wanted;
+        out.y = uv.y + uv.h * (1.0f - keep) * 0.5f;
+        out.h = uv.h * keep;
+    }
+    else
+    {
+        const float keep = wanted / image_aspect;
+        out.x = uv.x + uv.w * (1.0f - keep) * 0.5f;
+        out.w = uv.w * keep;
+    }
+    return out;
+}
+
+float chip_radius(const Theme &theme, const Rect &r)
+{
+    return theme.pill_chips ? r.h * 0.5f : std::min(theme.radius, r.h * 0.5f);
+}
+
+// A small themed plate for a mark that sits on the picture.
+void mark(Painter &paint, const Theme &theme, const Rect &r, float radius, Color fill)
+{
+    paint.fill(r, radius, fill);
+    // Languages built on outlines outline their marks too.
+    if (theme.style == SurfaceStyle::hard || theme.style == SurfaceStyle::pixel ||
+        theme.style == SurfaceStyle::sketch)
+        paint.stroke(r, radius, std::min(theme.border, 2.5f), theme.outline);
+}
+
+float text_x(gfx::Align align, const Rect &r, float inset)
+{
+    if (align == gfx::Align::center)
+        return r.cx();
+    return align == gfx::Align::right ? r.x + r.w - inset : r.x + inset;
+}
+
+} // namespace
+
+float card_text_height(const CardLook &look)
+{
+    if (look.text != CardText::below)
+        return 0.0f;
+    const float subtitle = look.subtitle_size > 0.0f ? look.subtitle_size * 1.3f : 0.0f;
+    if (look.info_box)
+        return 2.0f * look.info_padding +
+               look.title_size * 1.25f * static_cast<float>(std::max(1, look.title_lines)) +
+               subtitle;
+    return look.text_gap + look.title_size * 1.1f + subtitle + 2.0f;
+}
+
+float card_height(const CardLook &look, float width)
+{
+    const float pad = look.plate ? look.plate_padding : 0.0f;
+    const float aspect = look.art_aspect > 0.0f ? look.art_aspect : 1.0f;
+    return (width - 2.0f * pad) / aspect + card_text_height(look) + 2.0f * pad;
+}
+
+Rect card_art(const CardLook &look, const Rect &card)
+{
+    const Rect in = look.plate ? card.inset(look.plate_padding) : card;
+    const float room = std::max(in.h - card_text_height(look), 0.0f);
+    const float height = look.art_aspect > 0.0f ? std::min(in.w / look.art_aspect, room) : room;
+    return {in.x, in.y, in.w, height};
+}
+
+Rect card_frame(const CardLook &look, const Rect &card)
+{
+    return look.plate ? card : card_art(look, card);
+}
+
+float card_radius(const ComponentStyle &style, const CardLook &look, const Rect &frame)
+{
+    const float wanted = look.radius >= 0.0f ? look.radius : style.theme.radius_card;
+    // Very round languages stay round, but a small card never turns into a blob.
+    return std::min(wanted, std::min(frame.w, frame.h) * 0.22f);
+}
+
+float card_scale(const ComponentStyle &style, const CardLook &look, const CardState &state)
+{
+    if (style.reduced_motion)
+        return 1.0f;
+    const float emphasis = state.emphasis < 0.0f ? state.focus : state.emphasis;
+    return 1.0f + (look.focus_scale - 1.0f) * tween::clamp01(emphasis) -
+           look.press_scale * tween::clamp01(state.press);
+}
+
+float card_lift(const ComponentStyle &style, const CardLook &look, const CardState &state)
+{
+    return style.reduced_motion ? 0.0f : look.lift * tween::clamp01(state.focus);
+}
+
+float card_ring_reach(const Theme &theme)
+{
+    switch (theme.style)
+    {
+    case SurfaceStyle::hard:
+        return 2.0f * theme.border + 3.0f + theme.shadow_offset;
+    case SurfaceStyle::bevel:
+        return 12.0f;
+    case SurfaceStyle::glow:
+        return 7.0f;
+    default:
+        return theme.focus_gap + theme.focus_width;
+    }
+}
+
+Rect card_placed(const Rect &card, const Rect &frame, float scale, float lift)
+{
+    return {card.cx() + (frame.x - card.cx()) * scale,
+            card.cy() + (frame.y - card.cy()) * scale - lift, frame.w * scale, frame.h * scale};
+}
+
+void draw_card_halo(Canvas &canvas, const ComponentStyle &style, const CardLook &look,
+                    const Rect &frame, Color glow, float amount)
+{
+    amount = tween::clamp01(amount);
+    if (amount <= 0.01f)
+        return;
+    const Theme &theme = style.theme;
+    const float radius = card_radius(style, look, frame);
+    const float idle = style.reduced_motion ? 1.0f : 0.8f + 0.2f * breathe(canvas.time);
+    if (look.glow)
+    {
+        const Color color =
+            look.glow_color.a > 0.0f ? look.glow_color : (glow.a > 0.0f ? glow : theme.focus);
+        canvas.list.glow(frame, radius, 34.0f, color.with_alpha(0.6f * amount * idle));
+    }
+    if (look.ring && theme.style == SurfaceStyle::bevel)
+    {
+        // A dotted rectangle alone is lost beside a picture. Old desktops
+        // also put the selection colour behind the chosen icon: so does this.
+        canvas.list.rounded_rect(frame.inset(-6.0f), 0.0f, theme.primary.with_alpha(amount));
+    }
+    else if (look.ring && ring_has_light(theme))
+    {
+        const bool lit = theme.style == SurfaceStyle::glow;
+        canvas.list.glow(frame, radius, lit ? 22.0f : 14.0f,
+                         theme.focus.with_alpha((lit ? 0.55f : 0.35f) * amount));
+    }
+}
+
+void draw_card_ring(Canvas &canvas, const ComponentStyle &style, const CardLook &look,
+                    const Rect &frame, float amount)
+{
+    amount = tween::clamp01(amount);
+    if (!look.ring || amount <= 0.01f)
+        return;
+    const Theme &theme = style.theme;
+    Painter paint(canvas.list, canvas.fonts, theme, canvas.glass);
+    const float radius = card_radius(style, look, frame);
+    if (theme.style == SurfaceStyle::bevel)
+    {
+        // The dotted rectangle is drawn inside its target: over a picture
+        // it would be lost, so it goes around the card and its selection block.
+        paint.focus_ring(frame.inset(-17.0f), 0.0f, amount);
+    }
+    else if (ring_has_light(theme))
+    {
+        // The stroke of Painter::focus_ring without its (filled) glow.
+        const bool lit = theme.style == SurfaceStyle::glow;
+        const float reach = lit ? 5.0f : theme.focus_gap + theme.focus_width;
+        const float width = lit ? 2.0f : theme.focus_width;
+        paint.stroke(frame.inset(-reach), radius > 0.0f ? radius + reach : 0.0f, width,
+                     theme.focus.with_alpha(amount));
+    }
+    else
+    {
+        paint.focus_ring(frame, radius, amount);
+    }
+}
+
+void draw_card(Canvas &canvas, const ComponentStyle &style, const CardLook &look, const Rect &card,
+               const CardItem &item, const CardState &state, const CardArt &art)
+{
+    const Theme &theme = style.theme;
+    gfx::DrawList &list = canvas.list;
+    Painter paint(list, canvas.fonts, theme, canvas.glass);
+    // Render-thread only. Cache verbatim video text, never translated labels.
+    // Check the whole key on a hit. A collision simply replaces one entry.
+    const auto fit_card = [&](bool label, std::string_view text, float size, float width) {
+        const auto compute = [&] {
+            return label ? fit_label(paint,text,size,width) : fit_body(paint,text,size,width);
+        };
+        if (!item.verbatim || text.size() > 512) return compute();
+        struct Slot {
+            std::string source, result;
+            const gfx::Font *font = nullptr;
+            FontRole role{};
+            float size = -1, width = 0, tracking = 0;
+            bool label = false, caps = false;
+        };
+        static Slot slots[256];
+        auto &slot = slots[(std::hash<std::string_view>{}(text) ^ (label ? 131u : 0u)) % 256];
+        const auto *font = label || theme.label == FontRole::pixel || theme.label == FontRole::hand ||
+                           theme.label == FontRole::mono ? paint.font(theme.label).font : canvas.fonts.regular.font;
+        if (slot.font != font || slot.label != label || slot.role != theme.label ||
+            slot.size != size || slot.width != width || slot.tracking != theme.tracking ||
+            slot.caps != theme.caps || slot.source != text)
+        {
+            slot = Slot{std::string(text),compute(),font,theme.label,size,width,
+                        theme.tracking,label,theme.caps};
+        }
+        return slot.result;
+    };
+    const float focus = tween::clamp01(state.focus);
+    const float press = tween::clamp01(state.press);
+    const float checked =
+        state.selected < 0.0f ? (item.selected ? 1.0f : 0.0f) : tween::clamp01(state.selected);
+
+    const float opacity = (item.disabled ? 0.42f : 1.0f) * (1.0f - look.dim * (1.0f - focus));
+    list.push_opacity(opacity);
+    list.push_transform(card_scale(style, look, state), card.cx(), card.cy(), 0.0f,
+                        -card_lift(style, look, state));
+
+    if (item.channel_portrait)
+    {
+        const Rect area = card_art(look, card);
+        const float r = std::min(area.h, area.w) * .455f;
+        const float x = area.cx(), y = area.cy();
+        const Rect square{x-r,y-r,2*r,2*r};
+        if (item.texture)
+            list.image(item.texture, square, cover_uv(item.uv, item.image_aspect, square), kWhite, r);
+        else
+        {
+            constexpr unsigned tones[] = {0x394977,0x79394f,0x285e60,0x59417a,0x78492b};
+            const auto tone = tones[std::hash<std::string>{}(item.title) % 5];
+            list.circle(x,y,r,Color::rgb(tone));
+            if (!item.title.empty() && static_cast<unsigned char>(item.title.front()) > 32 &&
+                static_cast<unsigned char>(item.title.front()) < 127)
+                paint.label(item.title.substr(0,1),x,y+r*.28f,r*.84f,kWhite,gfx::Align::center);
+            else
+            {
+                list.circle(x,y-r*.22f,r*.23f,kWhite);
+                list.rounded_rect({x-r*.44f,y+r*.1f,r*.88f,r*.35f},r*.17f,kWhite);
+            }
+        }
+        if (focus > .01f) list.ring(x,y,r+6,4,kWhite.with_alpha(focus));
+        if (look.text != CardText::none && state.text > 0)
+        {
+            list.push_opacity(tween::clamp01(state.text));
+            const float baseline = area.y + area.h + look.text_gap + look.title_size*.82f;
+            paint.label(fit_card(true,item.title,look.title_size,area.w-12),x,baseline,
+                        look.title_size,kWhite,gfx::Align::center);
+            if (!item.subtitle.empty() && look.subtitle_size > 0)
+                paint.body(fit_card(false,item.subtitle,look.subtitle_size,area.w-12),x,
+                           baseline+look.subtitle_size*1.3f,look.subtitle_size,
+                           Color::rgb(0xbcbcc5),gfx::Align::center);
+            list.pop_opacity();
+        }
+        list.pop_transform();
+        list.pop_opacity();
+        return;
+    }
+    const Rect frame = card_frame(look, card);
+    const float radius = card_radius(style, look, frame);
+
+    // ---- under the card: its shadow and its light ----
+    if (look.shadow && focus > 0.01f && casts_soft_shadow(theme))
+    {
+        const Color dark{theme.shadow.r, theme.shadow.g, theme.shadow.b,
+                         std::max(theme.shadow.a, 0.34f) * focus};
+        list.shadow({frame.x + 4.0f, frame.y + 10.0f + 8.0f * focus, frame.w - 8.0f, frame.h},
+                    radius, 22.0f + 16.0f * focus, dark);
+    }
+    if (state.marks)
+        draw_card_halo(canvas, style, look, frame, item.accent, focus);
+
+    // ---- Leanback's info box, under the art (drawn first so the art's
+    // rounded bottom corners sit on it) ----
+    if (look.info_box && look.text == CardText::below)
+    {
+        const Rect art_at = card_art(look, card);
+        const float r = std::max(radius, 0.0f);
+        const float top = art_at.y + art_at.h - r;
+        list.rounded_rect({art_at.x, top, art_at.w, std::max(card.y + card.h - top, 0.0f)}, r,
+                          gfx::mix(look.info_color, look.info_focus, focus));
+    }
+
+    // ---- the plate and the art ----
+    Rect body = card;
+    if (look.plate)
+        body = paint.surface(card, radius, theme.surface, theme.outline, 1.0f - press);
+    Rect picture = card_art(look, body);
+    float picture_radius = look.plate ? std::max(radius - look.plate_padding, 0.0f) : radius;
+    const Color well = item.top.a > 0.0f ? item.top : theme.surface_high;
+    if (!look.plate)
+    {
+        // The art is a surface of the theme: it gets the language's shadow,
+        // edge and pressed state, and shows through until a picture arrives.
+        picture = paint.surface(picture, radius, well, theme.outline, 1.0f - press);
+    }
+    const Rect bed = picture; // the themed shape the picture lies in
+    if (framed(theme))
+        picture = picture.inset(theme.border);
+    picture_radius = image_radius(theme, picture, picture_radius);
+
+    if (art)
+        art(canvas, picture, picture_radius, item, focus);
+    else if (item.texture != 0)
+        list.image(item.texture, picture, cover_uv(item.uv, item.image_aspect, picture), kWhite,
+                   picture_radius);
+    else if (item.top.a > 0.0f)
+        list.gradient_rect(picture, picture_radius, item.top,
+                           item.bottom.a > 0.0f ? item.bottom : item.top);
+    else if (item.verbatim && look.text == CardText::below && !item.subtitle.empty() &&
+             picture.w > 140.0f && picture.h > 95.0f)
+    {
+        // Keep the channel identifiable when a thumbnail is missing or still loading.
+        const auto channel = std::string_view(item.subtitle).substr(0, item.subtitle.find("  •"));
+        unsigned hash = 0;
+        for (unsigned char ch : channel) hash = hash * 31u + ch;
+        constexpr unsigned colors[] = {0x673455,0x214760,0x6a392a,0x29544e,0x423e73,0x763344};
+        list.gradient_rect_h(picture, picture_radius, Color::rgb(colors[hash % 6]),Color::rgb(0x171820));
+        const float size = std::clamp(picture.w * 0.065f, 18.0f, 32.0f);
+        const float cx=picture.cx(), cy=picture.cy()-size;
+        list.circle(cx,cy,14.f,Color::rgb(0xffffff,.14f));
+        list.line(cx-3,cy-5,cx+5,cy,2.5f,kWhite);
+        list.line(cx+5,cy,cx-3,cy+5,2.5f,kWhite);
+        list.line(cx-3,cy+5,cx-3,cy-5,2.5f,kWhite);
+        paint.label(fit_card(true,channel,size,picture.w-28.0f),picture.cx(),
+                    picture.cy()+size*.95f,size,kWhite,gfx::Align::center);
+    }
+    else if (look.plate)
+        paint.well(picture, picture_radius, well);
+
+    // ---- text over the art ----
+    const bool bar = item.progress >= 0.0f;
+    const float bar_room = bar ? look.progress_height + 10.0f : 0.0f;
+    const float words = tween::clamp01(state.text);
+    if (look.text == CardText::over && !item.title.empty() && words > 0.0f)
+    {
+        const gfx::VerbatimText verbatim(item.verbatim);
+        list.push_opacity(words);
+        const bool two = look.subtitle_size > 0.0f && !item.subtitle.empty();
+        const float block = look.title_size * 1.15f + (two ? look.subtitle_size * 1.3f : 0.0f);
+        const float height =
+            std::min(picture.h, block + look.text_inset + bar_room + look.title_size * 2.2f);
+        const Rect shade{picture.x, picture.y + picture.h - height, picture.w, height};
+        list.gradient_rect(shade, std::min(picture_radius, height * 0.5f),
+                           look.scrim.with_alpha(0.0f), look.scrim);
+        const Color ink = Painter::on({look.scrim.r, look.scrim.g, look.scrim.b, 1.0f});
+        const float room = std::max(picture.w - 2.0f * look.text_inset, 20.0f);
+        const float x = text_x(look.align, picture, look.text_inset);
+        float baseline = picture.y + picture.h - look.text_inset - bar_room;
+        if (two)
+        {
+            paint.body(fit_card(false, item.subtitle, look.subtitle_size, room), x,
+                       baseline - look.subtitle_size * 0.2f, look.subtitle_size,
+                       ink.with_alpha(0.78f), look.align);
+            baseline -= look.subtitle_size * 1.3f;
+        }
+        paint.label(fit_card(true, item.title, look.title_size, room), x,
+                    baseline - look.title_size * 0.2f, look.title_size, ink, look.align);
+        list.pop_opacity();
+    }
+
+    // ---- marks on the art ----
+    const float edge = std::max(10.0f, picture_radius * 0.45f);
+    if (bar)
+    {
+        const Rect track{picture.x + edge,
+                         picture.y + picture.h - edge - look.progress_height + 2.0f,
+                         picture.w - 2.0f * edge, look.progress_height};
+        const float round =
+            theme.corner == Corner::round && theme.radius >= 2.0f ? track.h * 0.5f : 0.0f;
+        // The track takes the colour that reads against the fill, so the bar
+        // shows on any picture.
+        // The bar is the theme's primary colour (YouTube's red "watched" bar),
+        // so a theme whose accent paints the badges can still keep it red.
+        list.rounded_rect(track, round, gfx::Color::rgb(0xffffff, 0.35f));
+        const float filled = track.w * tween::clamp01(item.progress);
+        if (filled > 1.0f)
+            list.rounded_rect({track.x, track.y, filled, track.h}, round, theme.primary);
+    }
+    if (!item.badge.empty())
+    {
+        const float size = look.badge_size;
+        const float width = paint.label_width(item.badge, size) + size * 1.4f;
+        const float height = size + 14.0f;
+        const bool right = look.badge_corner == CardCorner::top_right ||
+                           look.badge_corner == CardCorner::bottom_right;
+        const bool low = look.badge_corner == CardCorner::bottom_left ||
+                         look.badge_corner == CardCorner::bottom_right;
+        const Rect pill{right ? picture.x + picture.w - edge - width : picture.x + edge,
+                        low ? picture.y + picture.h - edge - height - bar_room : picture.y + edge,
+                        width, height};
+        mark(paint, theme, pill, chip_radius(theme, pill), theme.accent);
+        paint.label(item.badge, pill.cx(), pill.cy() + size * 0.35f, size,
+                    Painter::on(theme.accent), gfx::Align::center);
+    }
+    if (!item.quality.empty())
+    {
+        const float size = look.badge_size * 0.9f;
+        const float width = paint.label_width(item.quality, size) + size * 1.2f;
+        const float height = size + 12.0f;
+        const bool right = look.badge_corner == CardCorner::bottom_left ||
+                           look.badge_corner == CardCorner::top_left;
+        const Rect pill{right ? picture.x + picture.w - edge - width : picture.x + edge,
+                        picture.y + picture.h - edge - height - bar_room, width, height};
+        list.rounded_rect(pill, chip_radius(theme, pill), gfx::Color::rgb(0x000000, 0.72f));
+        paint.label(item.quality, pill.cx(), pill.cy() + size * 0.35f, size,
+                    gfx::Color::rgb(0xffffff), gfx::Align::center);
+    }
+    if (checked > 0.01f)
+    {
+        // The check pops: it overshoots its size once and settles.
+        const float size =
+            look.check_size * (style.reduced_motion ? 1.0f : tween::back_out(checked));
+        const bool left = look.badge_corner == CardCorner::top_right;
+        const float cx = left ? picture.x + edge + look.check_size * 0.5f
+                              : picture.x + picture.w - edge - look.check_size * 0.5f;
+        const float cy = picture.y + edge + look.check_size * 0.5f;
+        const Rect box{cx - size * 0.5f, cy - size * 0.5f, size, size};
+        list.push_opacity(tween::clamp01(checked * 2.0f));
+        mark(paint, theme, box, theme.radius < 2.0f ? 0.0f : size * 0.5f, theme.accent);
+        const Color ink = Painter::on(theme.accent);
+        const float width = std::max(3.0f, size * 0.11f);
+        list.line(box.x + size * 0.27f, box.y + size * 0.52f, box.x + size * 0.44f,
+                  box.y + size * 0.68f, width, ink);
+        list.line(box.x + size * 0.44f, box.y + size * 0.68f, box.x + size * 0.74f,
+                  box.y + size * 0.34f, width, ink);
+        list.pop_opacity();
+    }
+
+    // The outline again, over the picture that has just covered it.
+    if (!look.plate && !framed(theme) && theme.border > 0.0f)
+        paint.stroke(bed, radius, theme.border,
+                     theme.style == SurfaceStyle::glass ? theme.light : theme.outline);
+
+    // ---- text under the art ----
+    if (look.info_box && look.text == CardText::below && words > 0.0f)
+    {
+        const gfx::VerbatimText verbatim(item.verbatim);
+        const float box_top = bed.y + bed.h;
+        const Rect box{bed.x, box_top, bed.w, std::max(card.y + card.h - box_top, 0.0f)};
+        // SmartTube: light text on the dark box, dark text once the box
+        // lights up with the focus.
+        const Color title_ink = gfx::mix(kWhite, look.info_focus_text, focus);
+        const Color detail_ink =
+            gfx::mix(Color::rgb(0xbdbdbd), look.info_focus_text, focus * 0.85f);
+        list.push_opacity(words);
+        const float room = std::max(box.w - 2.0f * look.info_padding, 20.0f);
+        const float x = box.x + look.info_padding;
+        float baseline = box.y + look.info_padding + look.title_size * 0.9f;
+        if (canvas.fonts.regular.font != nullptr && !item.title.empty())
+        {
+            std::vector<std::string> lines =
+                canvas.fonts.regular.font->wrap(item.title, look.title_size, room);
+            const std::size_t keep = static_cast<std::size_t>(std::max(1, look.title_lines));
+            if (lines.size() > keep)
+            {
+                std::string last = lines[keep - 1];
+                for (std::size_t i = keep; i < lines.size(); ++i)
+                    last += " " + lines[i];
+                lines.resize(keep);
+                lines.back() = canvas.fonts.regular.font->fit(last, look.title_size, room);
+            }
+            for (const std::string &line : lines)
+            {
+                text(list, canvas.fonts.regular, line, x, baseline, look.title_size, title_ink);
+                baseline += look.title_size * 1.25f;
+            }
+        }
+        if (look.subtitle_size > 0.0f && !item.subtitle.empty())
+            paint.body(fit_card(false, item.subtitle, look.subtitle_size, room), x,
+                       box.y + box.h - look.info_padding - look.subtitle_size * 0.25f,
+                       look.subtitle_size, detail_ink, gfx::Align::left);
+        list.pop_opacity();
+    }
+    else if (look.text == CardText::below && !item.title.empty() && words > 0.0f)
+    {
+        const gfx::VerbatimText verbatim(item.verbatim);
+        list.push_opacity(words);
+        const Color ink = look.plate || look.on_panel ? theme.text : paint.page_text();
+        const Color quiet =
+            look.plate || look.on_panel ? theme.text_muted : paint.page_text_muted();
+        const Rect in = look.plate ? body.inset(look.plate_padding) : body;
+        const float inset = look.align == gfx::Align::left && !look.plate ? 2.0f : 0.0f;
+        const float room = std::max(in.w - 2.0f * inset, 20.0f);
+        const float x = text_x(look.align, in, inset);
+        const float first = bed.y + bed.h + look.text_gap + look.title_size * 0.82f;
+        paint.label(fit_card(true, item.title, look.title_size, room), x, first, look.title_size,
+                    ink, look.align);
+        if (look.subtitle_size > 0.0f && !item.subtitle.empty())
+            paint.body(fit_card(false, item.subtitle, look.subtitle_size, room), x,
+                       first + look.subtitle_size * 1.3f, look.subtitle_size,
+                       gfx::mix(quiet, ink, focus * 0.5f), look.align);
+        list.pop_opacity();
+    }
+
+    if (state.marks)
+        draw_card_ring(canvas, style, look, look.plate ? body : bed, focus);
+
+    list.pop_transform();
+    list.pop_opacity();
+}
+
+void Card::draw(Canvas &canvas, const Rect &card, const CardItem &item, float focus,
+                float press) const
+{
+    CardState state;
+    state.focus = focus;
+    state.press = press;
+    draw_card(canvas, style, style, card, item, state, art);
+}
+
+void Card::draw(Canvas &canvas, const Rect &card, const CardItem &item,
+                const CardState &state) const
+{
+    draw_card(canvas, style, style, card, item, state, art);
+}
+
+} // namespace hui::ui

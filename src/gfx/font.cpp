@@ -1,0 +1,446 @@
+// ps5-homebrew-ui - Baked SDF font: loading, measuring and glyph layout.
+// Copyright (C) 2026 BlackBearReloaded
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "gfx/font.hpp"
+
+#include "gfx/bidi.hpp"
+#include "gfx/emoji.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace hui::gfx
+{
+
+namespace ff = font_format;
+
+namespace
+{
+
+TextFilter g_filter = nullptr;
+thread_local int t_verbatim = 0;
+
+} // namespace
+
+void set_text_filter(TextFilter filter)
+{
+    g_filter = filter;
+}
+
+std::string_view shown_text(std::string_view text)
+{
+    if (g_filter == nullptr || t_verbatim > 0 || text.empty())
+        return text;
+    return g_filter(text);
+}
+
+VerbatimText::VerbatimText(bool on) : on_(on)
+{
+    if (on_)
+        ++t_verbatim;
+}
+
+VerbatimText::~VerbatimText()
+{
+    if (on_)
+        --t_verbatim;
+}
+
+std::uint32_t next_codepoint(std::string_view text, std::size_t *index)
+{
+    const auto byte = [&](std::size_t at) { return static_cast<unsigned char>(text[at]); };
+    const std::size_t i = *index;
+    const unsigned char lead = byte(i);
+    int length = 1;
+    std::uint32_t value = lead;
+    if (lead >= 0xf0 && lead < 0xf8)
+    {
+        length = 4;
+        value = lead & 0x07u;
+    }
+    else if (lead >= 0xe0)
+    {
+        length = 3;
+        value = lead & 0x0fu;
+    }
+    else if (lead >= 0xc0)
+    {
+        length = 2;
+        value = lead & 0x1fu;
+    }
+    else if (lead >= 0x80)
+    {
+        *index = i + 1;
+        return 0xfffd;
+    }
+    if (i + static_cast<std::size_t>(length) > text.size())
+    {
+        *index = text.size();
+        return 0xfffd;
+    }
+    for (int k = 1; k < length; ++k)
+    {
+        const unsigned char continuation = byte(i + static_cast<std::size_t>(k));
+        if ((continuation & 0xc0u) != 0x80u)
+        {
+            *index = i + 1;
+            return 0xfffd;
+        }
+        value = (value << 6) | (continuation & 0x3fu);
+    }
+    *index = i + static_cast<std::size_t>(length);
+    return value;
+}
+
+bool Font::load(std::string_view data)
+{
+    error_.clear();
+    if (data.size() < sizeof(ff::Header))
+    {
+        error_ = "font too small";
+        return false;
+    }
+    std::memcpy(&header_, data.data(), sizeof(header_));
+    if (header_.magic != ff::kMagic || header_.version != ff::kVersion ||
+        header_.pixel_size <= 0.0f)
+    {
+        error_ = "not a huifont v1";
+        return false;
+    }
+    const std::size_t glyph_bytes =
+        static_cast<std::size_t>(header_.glyph_count) * sizeof(ff::Glyph);
+    const std::size_t kern_bytes = static_cast<std::size_t>(header_.kern_count) * sizeof(ff::Kern);
+    const std::size_t atlas_bytes = static_cast<std::size_t>(header_.atlas_width) *
+                                    static_cast<std::size_t>(header_.atlas_height);
+    if (data.size() != sizeof(ff::Header) + glyph_bytes + kern_bytes + atlas_bytes)
+    {
+        error_ = "font size mismatch";
+        return false;
+    }
+    const char *cursor = data.data() + sizeof(ff::Header);
+    // A font may have no glyphs or (monospaced faces) no kerning pairs.
+    glyphs_.resize(header_.glyph_count);
+    if (glyph_bytes != 0)
+        std::memcpy(glyphs_.data(), cursor, glyph_bytes);
+    cursor += glyph_bytes;
+    kerns_.resize(header_.kern_count);
+    if (kern_bytes != 0)
+        std::memcpy(kerns_.data(), cursor, kern_bytes);
+    cursor += kern_bytes;
+    atlas_.assign(reinterpret_cast<const std::uint8_t *>(cursor),
+                  reinterpret_cast<const std::uint8_t *>(cursor) + atlas_bytes);
+    for (const ff::Glyph &glyph : glyphs_)
+    {
+        if (glyph.x + glyph.w > header_.atlas_width || glyph.y + glyph.h > header_.atlas_height)
+        {
+            error_ = "glyph outside atlas";
+            return false;
+        }
+    }
+    return true;
+}
+
+const ff::Glyph *Font::find(std::uint32_t codepoint) const
+{
+    const auto it =
+        std::lower_bound(glyphs_.begin(), glyphs_.end(), codepoint,
+                         [](const ff::Glyph &g, std::uint32_t c) { return g.codepoint < c; });
+    return it != glyphs_.end() && it->codepoint == codepoint ? &*it : nullptr;
+}
+
+float Font::kern(std::uint32_t first, std::uint32_t second) const
+{
+    const auto it = std::lower_bound(
+        kerns_.begin(), kerns_.end(), std::make_pair(first, second),
+        [](const ff::Kern &k, const std::pair<std::uint32_t, std::uint32_t> &key)
+        { return k.first != key.first ? k.first < key.first : k.second < key.second; });
+    return it != kerns_.end() && it->first == first && it->second == second ? it->amount : 0.0f;
+}
+
+std::string Font::fit(std::string_view text, float size, float max_width, float tracking) const
+{
+    text = shown_text(text);
+    if (measure_raw(text, size, tracking) <= max_width)
+        return std::string(text);
+    constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+    const std::string_view mark = has_glyph(0x2026) ? kEllipsis : std::string_view("...");
+    // Incremental prefix widths for simple text. Contextual shaping,
+    // emoji sequences and missing ellipsis glyphs keep the original path.
+    if (mark == kEllipsis)
+    {
+        std::uint32_t dot = 0x2026;
+        const auto dots = resolve(&dot);
+        const float dot_scale = size / dots.face->header_.pixel_size;
+        float width = 0;
+        int glyphs = 0;
+        std::uint32_t previous = 0;
+        const Font *face = nullptr;
+        std::size_t best_end = 0;
+        bool simple = true;
+        const bool fits_mark = dots.glyph->advance * dot_scale <= max_width;
+        for (std::size_t i = 0; i < text.size();)
+        {
+            std::size_t consumed = 0;
+            if (emoji::match(text,i,&consumed)) { simple=false; break; }
+            auto cp = next_codepoint(text,&i);
+            if (is_rtl(cp) || emoji::invisible(cp)) { simple=false; break; }
+            if (i == text.size()) break;
+            const auto part = resolve(&cp);
+            if (!part.glyph) { simple=false; break; }
+            const float scale = size / part.face->header_.pixel_size;
+            if (previous && face == part.face)
+                width += part.face->kern(previous,cp) * scale;
+            width += part.glyph->advance * scale;
+            previous = cp;
+            face = part.face;
+            ++glyphs;
+            if (text[i-1] == ' ') continue;
+            float candidate = width;
+            if (previous && face == dots.face)
+                candidate += face->kern(previous,dot) * dot_scale;
+            candidate += dots.glyph->advance * dot_scale;
+            candidate += tracking * static_cast<float>(glyphs);
+            if (candidate > max_width) break;
+            best_end = i;
+        }
+        if (simple) {
+            if (!fits_mark) return {};
+            std::string out(text.substr(0,best_end));
+            out.append(mark);
+            return out;
+        }
+    }
+    std::string best;
+    for (std::size_t index = 0; index < text.size();)
+    {
+        const std::size_t start = index;
+        next_codepoint(text, &index);
+        std::string candidate(text.substr(0, start));
+        while (!candidate.empty() && candidate.back() == ' ')
+            candidate.pop_back();
+        candidate.append(mark);
+        if (measure_raw(candidate, size, tracking) > max_width)
+            break;
+        best = std::move(candidate);
+    }
+    return best;
+}
+
+bool Font::has_glyph(std::uint32_t codepoint) const
+{
+    if (find(codepoint) != nullptr)
+        return true;
+    for (const Fallback &fallback : fallbacks_)
+    {
+        if (fallback.face->find(codepoint) != nullptr)
+            return true;
+    }
+    return false;
+}
+
+Font::Resolved Font::resolve(std::uint32_t *codepoint) const
+{
+    if (const ff::Glyph *glyph = find(*codepoint))
+        return {this, glyph, 0};
+    for (const Fallback &fallback : fallbacks_)
+    {
+        if (const ff::Glyph *glyph = fallback.face->find(*codepoint))
+            return {fallback.face, glyph, fallback.texture};
+    }
+    *codepoint = '?';
+    return {this, find('?'), 0};
+}
+
+float Font::measure(std::string_view text, float size, float tracking) const
+{
+    return measure_raw(shown_text(text), size, tracking);
+}
+
+float Font::measure_raw(std::string_view text, float size, float tracking) const
+{
+    // Arabic letters change shape (and width) with their place in a word,
+    // so a line is measured as it will be drawn.
+    std::string visual;
+    return measure_visual(visual_line(text, &visual), size, tracking);
+}
+
+float Font::measure_visual(std::string_view text, float size, float tracking) const
+{
+    float width = 0.0f;
+    std::uint32_t previous = 0;
+    const Font *previous_face = nullptr;
+    int glyphs = 0;
+    for (std::size_t index = 0; index < text.size();)
+    {
+        std::size_t consumed = 0;
+        if (emoji::match(text, index, &consumed) != 0)
+        {
+            width += size * emoji::kAdvance;
+            index += consumed;
+            previous = 0;
+            previous_face = nullptr;
+            ++glyphs;
+            continue;
+        }
+        std::uint32_t codepoint = next_codepoint(text, &index);
+        if (emoji::invisible(codepoint))
+            continue;
+        const Resolved resolved = resolve(&codepoint);
+        if (resolved.glyph == nullptr)
+            continue;
+        // Each face has metrics of its own; pairs are kerned within one face.
+        const float scale = size / resolved.face->header_.pixel_size;
+        if (previous != 0 && previous_face == resolved.face)
+            width += resolved.face->kern(previous, codepoint) * scale;
+        width += resolved.glyph->advance * scale;
+        previous = codepoint;
+        previous_face = resolved.face;
+        ++glyphs;
+    }
+    return glyphs > 1 ? width + tracking * static_cast<float>(glyphs - 1) : width;
+}
+
+float Font::layout(std::string_view text, float x, float y, float size, Align align,
+                   std::vector<GlyphQuad> &quads, float tracking) const
+{
+    // Right-to-left runs are reversed and Arabic shaped (gfx/bidi.hpp); the
+    // glyphs below then go left to right as for any other line.
+    std::string visual;
+    text = visual_line(shown_text(text), &visual);
+    // Only centered and right-aligned lines need a width before placing
+    // the first glyph. Preserve measure_visual's order of additions.
+    const bool left = align == Align::left;
+    float width = left ? 0.0f : measure_visual(text, size, tracking);
+    int count = 0;
+    float pen = x;
+    if (align == Align::center)
+        pen -= width * 0.5f;
+    else if (align == Align::right)
+        pen -= width;
+    std::uint32_t previous = 0;
+    const Font *previous_face = nullptr;
+    for (std::size_t index = 0; index < text.size();)
+    {
+        std::size_t consumed = 0;
+        if (const int id = emoji::match(text, index, &consumed); id != 0)
+        {
+            // A square picture on the baseline, about as tall as capitals
+            // plus descenders, like a phone draws it.
+            GlyphQuad quad{};
+            const float side = size * emoji::kScale;
+            quad.x0 = pen + size * (emoji::kAdvance - emoji::kScale) * 0.5f;
+            quad.y0 = y - size * 0.86f;
+            quad.x1 = quad.x0 + side;
+            quad.y1 = quad.y0 + side;
+            quad.u1 = 1.0f;
+            quad.v1 = 1.0f;
+            quad.emoji = id;
+            quads.push_back(quad);
+            pen += size * emoji::kAdvance + tracking;
+            if (left) { width += size * emoji::kAdvance; ++count; }
+            index += consumed;
+            previous = 0;
+            previous_face = nullptr;
+            continue;
+        }
+        std::uint32_t codepoint = next_codepoint(text, &index);
+        if (emoji::invisible(codepoint))
+            continue;
+        const Resolved resolved = resolve(&codepoint);
+        const ff::Glyph *glyph = resolved.glyph;
+        if (glyph == nullptr)
+            continue;
+        const ff::Header &face = resolved.face->header_;
+        const float scale = size / face.pixel_size;
+        if (previous != 0 && previous_face == resolved.face)
+        {
+            const float adjustment = resolved.face->kern(previous, codepoint) * scale;
+            pen += adjustment;
+            if (left) width += adjustment;
+        }
+        if (glyph->w > 0 && glyph->h > 0)
+        {
+            const float inverse_w = 1.0f / static_cast<float>(face.atlas_width);
+            const float inverse_h = 1.0f / static_cast<float>(face.atlas_height);
+            GlyphQuad quad;
+            quad.x0 = pen + glyph->offset_x * scale;
+            quad.y0 = y + glyph->offset_y * scale;
+            quad.x1 = quad.x0 + static_cast<float>(glyph->w) * scale;
+            quad.y1 = quad.y0 + static_cast<float>(glyph->h) * scale;
+            quad.u0 = static_cast<float>(glyph->x) * inverse_w;
+            quad.v0 = static_cast<float>(glyph->y) * inverse_h;
+            quad.u1 = static_cast<float>(glyph->x + glyph->w) * inverse_w;
+            quad.v1 = static_cast<float>(glyph->y + glyph->h) * inverse_h;
+            quad.texture = resolved.texture;
+            quad.range = resolved.face->sdf_range(size);
+            quads.push_back(quad);
+        }
+        pen += glyph->advance * scale + tracking;
+        if (left) { width += glyph->advance * scale; ++count; }
+        previous = codepoint;
+        previous_face = resolved.face;
+    }
+    return count > 1 ? width + tracking * static_cast<float>(count-1) : width;
+}
+
+std::vector<std::string> Font::wrap(std::string_view text, float size, float max_width) const
+{
+    text = shown_text(text);
+    std::vector<std::string> lines;
+    std::string line;
+    std::size_t index = 0;
+    while (index <= text.size())
+    {
+        const std::size_t newline = text.find('\n', index);
+        const std::string_view paragraph = text.substr(
+            index, newline == std::string_view::npos ? std::string_view::npos : newline - index);
+        std::size_t word_start = 0;
+        line.clear();
+        while (word_start <= paragraph.size())
+        {
+            std::size_t word_end = paragraph.find(' ', word_start);
+            if (word_end == std::string_view::npos)
+                word_end = paragraph.size();
+            const std::string_view word = paragraph.substr(word_start, word_end - word_start);
+            std::string candidate =
+                line.empty() ? std::string(word) : line + " " + std::string(word);
+            if (measure_raw(candidate, size) <= max_width)
+            {
+                line = std::move(candidate);
+            }
+            else
+            {
+                if (!line.empty())
+                    lines.push_back(line);
+                // The word starts a line of its own. One wider than the line
+                // gives up as many code points as fit, line after line.
+                std::size_t start = 0;
+                while (measure_raw(word.substr(start), size) > max_width)
+                {
+                    std::size_t end = start;
+                    next_codepoint(word, &end);
+                    for (std::size_t next = end; next < word.size(); end = next)
+                    {
+                        next_codepoint(word, &next);
+                        if (measure_raw(word.substr(start, next - start), size) > max_width)
+                            break;
+                    }
+                    if (end >= word.size())
+                        break;
+                    lines.emplace_back(word.substr(start, end - start));
+                    start = end;
+                }
+                line.assign(word.substr(start));
+            }
+            word_start = word_end + 1;
+        }
+        lines.push_back(line);
+        if (newline == std::string_view::npos)
+            break;
+        index = newline + 1;
+    }
+    return lines;
+}
+
+} // namespace hui::gfx
