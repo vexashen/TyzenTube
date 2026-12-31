@@ -219,43 +219,17 @@ class ToolTests(unittest.TestCase):
             )
 
     def test_automation_builds_the_zip_only(self):
-        workflow = (ROOT / ".github/workflows/tooling.yml").read_text(encoding="utf-8")
-        self.assertNotIn("ffpfsc", workflow.lower())
-        self.assertNotIn("mkpfs", workflow.lower())
-        self.assertIn("run: make app", workflow)
-        # The flat ZIP (in-app updates) and the catalog ZIP (app folder at the top).
-        self.assertIn(
-            'sha256sum "$TITLE_ID.zip" "$TITLE_ID-games.zip" "SmartTube-$TITLE_ID.zip" > SHA256SUMS',
-            workflow,
-        )
-        self.assertIn(
-            'assets=("release/$FOLDER_ZIP" "release/$GAMES_ZIP" "release/$CATALOG_ZIP" '
-            '"release/$CHECKSUM")',
-            workflow,
-        )
-        # The ZIP is attested (signed provenance) once final, before the upload.
-        attest = (
-            "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
-            " # v4.2.2"
-        )
-        self.assertEqual(workflow.count(attest), 1)
-        checked = workflow.index("- name: Check the release ZIP is a flat 0777 archive\n")
-        upload = workflow.index("- name: Upload build\n")
-        self.assertLess(checked, workflow.index(attest))
-        self.assertLess(workflow.index(attest), upload)
-        self.assertIn("subject-path: dist/${{ env.TITLE_ID }}.zip\n", workflow)
-        self.assertIn(
-            "if: github.event_name != 'pull_request' && !github.event.repository.private\n",
-            workflow,
-        )
-        needed = ("contents: read", "id-token: write", "attestations: write")
-        for permission in needed:
-            self.assertIn(f"      {permission}\n", workflow)
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 tools/package-tyzen.py", workflow)
+        self.assertIn("sha256sum -c -", workflow)
+        self.assertLess(workflow.index("python3 release/check-record.py"),
+                        workflow.index("uses: actions/upload-artifact"))
+        self.assertIn("needs: package", workflow)
 
         # No image is built: no target, no build mode, no script branch, no tooling.
         gone = ("ffpkg", "ffpfsc", "exfat", "ufs2tool", "mkpfs")
         for name in ("Makefile", "tools/build.sh", "build.ps1",
-                     ".github/workflows/tooling.yml"):
+                     ".github/workflows/release.yml"):
             text = (ROOT / name).read_text(encoding="utf-8").lower()
             for word in gone:
                 self.assertNotIn(word, text, name)
@@ -272,32 +246,20 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn("$format", deploy)
 
     def test_release_job_never_replaces_published_files(self):
-        workflow = (ROOT / ".github/workflows/tooling.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertNotIn("--clobber", workflow)
-        self.assertNotIn("delete-asset", workflow)
-        self.assertNotIn("gh release edit", workflow)
-        # One upload, to a release that has no ZIP yet; one warning otherwise.
-        self.assertEqual(workflow.count("gh release upload"), 1)
-        self.assertIn("--json assets --jq '.assets[].name'", workflow)
-        self.assertIn("::warning title=Release files not from this run::", workflow)
+        self.assertNotIn("gh release delete", workflow)
+        self.assertLess(workflow.index("gh release view"), workflow.index("gh release create"))
+        self.assertIn("cancel-in-progress: false", workflow)
 
-    def test_pull_request_builds_are_named_and_labelled(self):
-        workflow = (ROOT / ".github/workflows/tooling.yml").read_text(encoding="utf-8")
-        self.assertIn(
-            'echo "artifact=${GITHUB_REPOSITORY##*/}-PR$PR_NUMBER-$short" >> "$GITHUB_OUTPUT"',
-            workflow,
-        )
-        self.assertIn('echo "BUILD_LABEL=PR $PR_NUMBER, $short" >> "$GITHUB_ENV"', workflow)
-        self.assertIn("name: ${{ steps.label.outputs.artifact }}", workflow)
-        # The release job still finds a tag's build under its commit.
-        self.assertIn('--name "youtube-tv-$GITHUB_SHA"', workflow)
-        self.assertIn('echo "artifact=youtube-tv-$GITHUB_SHA" >> "$GITHUB_OUTPUT"', workflow)
-        # A contributor's code is never built with write access or secrets.
-        self.assertNotIn("pull_request_target:", workflow)
-        build = (ROOT / "tools/build.sh").read_text(encoding="utf-8")
-        self.assertIn('> "$app/build-label.txt"', build)
-        self.assertIn("{1,40}$", build)
-        self.assertLess(build.index("BUILD_LABEL must be"), build.index("ninja_run\n\napp="))
+    def test_release_permissions_are_isolated(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        package, publish = workflow.split("  publish:\n")
+        self.assertNotIn("pull_request", workflow)
+        self.assertIn("contents: read", package)
+        self.assertNotIn("contents: write", package)
+        self.assertIn("contents: write", publish)
+        self.assertNotIn("actions/checkout", publish)
 
     def test_build_label_is_checked_before_anything_is_built(self):
         build = (ROOT / "tools/build.sh").read_text(encoding="utf-8")

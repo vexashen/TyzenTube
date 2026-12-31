@@ -1,9 +1,5 @@
 name: Publish TyzenTube
 on:
-  push:
-    tags: ['v*.*.*']
-    branches: [main]
-    paths: ['release/publish-1.36.4.sha256']
   workflow_dispatch:
 permissions:
   contents: read
@@ -92,3 +88,4 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" "TyzenTube-PS5-${TAG#v}.zip" -R "$GITHUB_REPOSITORY" --target "$TARGET" --title "TyzenTube ${TAG#v}" --notes-file NOTES.md
+
