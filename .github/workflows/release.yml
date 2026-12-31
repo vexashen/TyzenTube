@@ -2,7 +2,8 @@ name: Publish TyzenTube
 on:
   push:
     tags: ['v*.*.*']
-    branches: ['release-assets/v1.36.4']
+    branches: [main]
+    paths: ['release/publish-1.36.4.sha256']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,13 +20,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Fetch the exact tested ZIP parts
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/tags/v1.36.4'
+        uses: actions/checkout@v4
+        with:
+          ref: 4a2a3944e3cd3bc23d5448d7417c4f91bfc3b107
+          path: staging
+          sparse-checkout: release-parts
+          persist-credentials: false
       - id: version
         shell: bash
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           target="$GITHUB_SHA"
-          if [[ "$GITHUB_REF" == refs/heads/release-assets/v1.36.4 ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             tag=v1.36.4
             target=44461ac247b6d0e22804bc1455c02db92335a725
           else
@@ -40,7 +49,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           if [[ "$ZIP" == TyzenTube-PS5-1.36.4.zip ]]; then
-            cat release-parts/part-* > "dist/$ZIP"
+            cat staging/release-parts/part-* > "dist/$ZIP"
             echo "09e3e8d5eb656a54b6e3c1323390d2fcbd54333d779e8446fc8ab79f57c2d673  dist/$ZIP" | sha256sum -c -
           else
             sudo apt-get update
