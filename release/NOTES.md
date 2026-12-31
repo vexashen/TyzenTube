@@ -1,10 +1,12 @@
-# TyzenTube 1.36.1
+# TyzenTube 1.36.3
 
+- Separate channel, views, publication date and reaction counts in Video Info. A dash indicates missing data.
+- Extend the mini-player background behind Home recommendations to remove the horizontal seam.
 - Keep video and playlist artwork opaque during grid refreshes, scrolling and shelf navigation.
 - Choose Search as guest or Sign in when starting without a saved account. Guest mode opens Search again on the next launch.
 - Toggle reduced motion with Square on the welcome screen.
 - Get clearer recovery instructions for loading, sign-in and playback errors.
 
-Extract TyzenTube-PS5-1.36.1.zip into /data/homebrew/ and check for PPSA97425/eboot.bin. Back up existing data first. Keep older installations under other IDs separate. Account sessions do not automatically migrate across title IDs.
+Extract TyzenTube-PS5-1.36.3.zip into /data/homebrew/ and check for PPSA97425/eboot.bin. Back up existing data first. Keep older installations under other IDs separate. Account sessions do not automatically migrate across title IDs.
 
 This independent PS5 homebrew client derives from animatian112/ytps5-sponsorblock and haasele/ytps5. See README.md and the bundled license notices. Console testing is pending.

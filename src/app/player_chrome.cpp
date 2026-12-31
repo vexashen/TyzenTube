@@ -1063,16 +1063,47 @@ void PlayerChrome::draw_panel(ui::Canvas &canvas, const ui::Fonts &fonts) const
     const bool reading = panel_ == Panel::info || panel_ == Panel::comments;
     constexpr float kWidth = 760.f;
     const float row_height = reading ? 40.f : 87.f;
-    const float top = 215.f;
+    const bool info = panel_ == Panel::info;
+    const float top = info ? 394.f : 215.f;
     const float x = gfx::kVirtualWidth - (kWidth+40.f)*panel_open_;
     const auto coral = gfx::Color::rgb(0xff8395);
     list.push_opacity(std::min(1.f,panel_open_*1.4f));
     list.rounded_rect({x,40,kWidth,1000},34,gfx::Color::rgb(0x191824,.985f));
-    ui::text(list,fonts.semibold,"PLAYBACK",x+56,103,22,coral);
+    ui::text(list,fonts.semibold,info ? "VIDEO INFO" : "PLAYBACK",x+56,103,22,coral);
     if (fonts.semibold.font)
         ui::text(list,fonts.semibold,fonts.semibold.font->fit(panel_title_,36,kWidth-112),
                  x+56,158,36,kInk);
     list.rounded_rect({x+56,185,kWidth-112,2},1,kInk.with_alpha(.11f));
+    if (info && fonts.semibold.font)
+    {
+        const float left = x + 56;
+        const auto &stats = info_stats_;
+        const auto value = [&](const std::string &text, float dx, float width, float baseline) {
+            const gfx::VerbatimText verbatim;
+            const std::string shown = text.empty() ? "—" : text;
+            float size = 25.f;
+            while (size > 19.f && fonts.semibold.measure(shown,size) > width)
+                size -= 1.f;
+            ui::text(list,fonts.semibold,fonts.semibold.font->fit(shown,size,width),
+                     left+dx,baseline,size,kInk);
+        };
+        value(stats.author,0,648,231);
+        list.rounded_rect({left,255,648,110},20,gfx::Color::rgb(0x282736));
+        for (float dx : {204.f,402.f,525.f})
+            list.rounded_rect({left+dx,278,2,64},1,kInk.with_alpha(.12f));
+        ui::text(list,fonts.semibold,"Views",left+20,295,21,kMuted);
+        ui::text(list,fonts.semibold,"Published",left+224,295,21,kMuted);
+        value(stats.views,20,168,338);
+        value(stats.published,224,162,338);
+        const auto reaction = [&](float dx, const char *icon, const char *label,
+                                  const std::string &count) {
+            if (!app::draw_icon(list,icon,{left+dx,271,29,29},coral))
+                ui::text(list,fonts.semibold,label,left+dx,295,19,kMuted);
+            value(count,dx,91,338);
+        };
+        reaction(420,"thumb_up","Likes",stats.likes);
+        reaction(543,"thumb_down","Dislikes",stats.dislikes);
+    }
     const int count = static_cast<int>(panel_options_.size());
     const int visible = static_cast<int>((1015.f-top)/row_height);
     if (!reading && count>visible)
@@ -1087,7 +1118,7 @@ void PlayerChrome::draw_panel(ui::Canvas &canvas, const ui::Fonts &fonts) const
         if (reading)
         {
             ui::text(list, fonts.regular, text, x + 56.0f, y + 26.0f, 26.0f,
-                     i == 0 ? kMuted : kInk);
+                     !info && i == 0 ? kMuted : kInk);
             continue;
         }
         const bool focused = i == panel_focus_;

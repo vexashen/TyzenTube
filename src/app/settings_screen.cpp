@@ -1560,7 +1560,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.36.1");
+            return std::string("TyzenTube   v1.36.3");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);

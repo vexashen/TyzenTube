@@ -3471,7 +3471,9 @@ void App::draw_screen()
         if (glow_layout(settings_))
         {
             auto &list=frame_.scene;
-            list.gradient_rect({0,0,1920,450},0,gfx::Color::rgb(0x221b28),gfx::Color::rgb(0x0f0f0f));
+            // One continuous background behind both the mini-player and Home shelves.
+            list.gradient_rect({0,0,gfx::kVirtualWidth,gfx::kVirtualHeight},0,
+                               gfx::Color::rgb(0x221b28),gfx::Color::rgb(0x080810));
             ui::text(list,fonts_.semibold,"BROWSE HOME",160,110,23,gfx::Color::rgb(0xff6176));
             if (const auto *card=screens_[kHomeScreen]->focused_item())
             {

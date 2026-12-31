@@ -2154,30 +2154,14 @@ void PlayerScreen::open_menu(PlayerChrome::Command command, bool quick)
     {
         // The description, wrapped to the panel; Up/Down scroll it.
         std::vector<std::string> lines;
-        std::string head = view.info.author;
-        if (!view.info.view_count.empty())
-        {
-            // "1234567" -> "1,234,567 views"
-            std::string digits = view.info.view_count;
-            std::string grouped;
-            for (std::size_t i = 0; i < digits.size(); ++i)
-            {
-                if (i > 0 && (digits.size() - i) % 3 == 0)
-                    grouped += ',';
-                grouped += digits[i];
-            }
-            head += (head.empty() ? "" : "  \xE2\x80\xA2  ") + grouped + i18n::tr(" views");
-        }
-        if (const std::string uploaded = upload_line(view, card_age_); !uploaded.empty())
-            head += (head.empty() ? "" : "  \xE2\x80\xA2  ") + uploaded;
-        if (view.likes >= 0 && view.dislikes >= 0)
-            head += (head.empty() ? "" : "  \xE2\x80\xA2  ") + yt::compact_count(view.likes) +
-                    i18n::tr(" likes / ") + yt::compact_count(view.dislikes) +
-                    i18n::tr(" dislikes");
-        // The video's own words (names, the description) are shown as written.
+        std::string views = view.info.view_count;
+        if (!views.empty() && views.find_first_not_of("0123456789") == std::string::npos)
+            for (std::size_t end = views.size(); end > 3; end -= 3)
+                views.insert(end - 3, 1, ',');
+        auto votes = [](long long n) { return n < 0 ? std::string() : yt::compact_count(n); };
+        chrome_.set_info_stats({view.info.author, views, upload_line(view, card_age_),
+                                votes(view.likes), votes(view.dislikes)});
         const gfx::VerbatimText verbatim;
-        if (!head.empty())
-            lines.push_back(i18n::kVerbatim + head);
         const std::string text =
             view.info.description.empty() ? std::string("No description.") : view.info.description;
         std::size_t at = 0;
@@ -2190,7 +2174,7 @@ void PlayerScreen::open_menu(PlayerChrome::Command command, bool quick)
                 lines.push_back(" ");
             else
                 for (const std::string &line :
-                     context_.fonts.regular.font->wrap(paragraph, 26.0f, 440.0f))
+                     context_.fonts.regular.font->wrap(paragraph, 26.0f, 640.0f))
                     lines.push_back(i18n::kVerbatim + line);
             if (end == std::string::npos || lines.size() > 400)
                 break;

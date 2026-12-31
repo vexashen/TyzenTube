@@ -169,6 +169,11 @@ class PlayerChrome
     }
 
     // The choice panel: the screen opens it in answer to open_*.
+    struct InfoStats
+    {
+        std::string author, views, published, likes, dislikes;
+    };
+    void set_info_stats(InfoStats stats) { info_stats_ = std::move(stats); }
     void open_panel(Panel panel, std::string title, std::vector<std::string> options, int selected);
     void close_panel();
     Panel panel() const
@@ -325,6 +330,7 @@ class PlayerChrome
     bool sleep_on_ = false;
     bool stats_on_ = false;
     bool audio_only_ = false;
+    InfoStats info_stats_;
     std::string panel_title_;
     std::vector<std::string> panel_options_;
     int panel_selected_ = -1;
