@@ -1195,14 +1195,6 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
             meta += (meta.empty() ? "" : "  \xE2\x80\xA2  ") + yt::compact_count(view.likes) +
                     i18n::tr(" likes / ") + yt::compact_count(view.dislikes) +
                     i18n::tr(" dislikes");
-        // The chapter playing, after the channel and views.
-        if (player_ != nullptr && !chapters_.empty())
-        {
-            const int at = yt::chapter_at(chapters_, player_->clock_s());
-            if (at >= 0)
-                meta += (meta.empty() ? "" : "  \xE2\x80\xA2  ") +
-                        chapters_[static_cast<std::size_t>(at)].title;
-        }
         const CardBrand brand = card_brand(playing_id_, context_.settings);
         const std::string &title = !brand.title.empty() ? brand.title : view.info.title;
         // The title and the channel are the video's own words.
@@ -2663,15 +2655,36 @@ void PlayerScreen::draw_mini(Frame &frame) const
     const auto &s=context_.settings;
     const float width=352.f+128*s.mini_size,height=width*9/16;
     const int c=s.mini_corner;
-    const gfx::Rect box{c>=2 ? 60.f : 1860-width,(c==1 || c==2)?936-height:54.f,width,height};
-    list.rounded_rect({box.x-4,box.y-4,width+8,height+51},16,gfx::Color::rgb(0x191a20));
+    const gfx::Rect box{c>=2 ? 68.f : 1852-width,(c==1 || c==2)?910-height:64.f,width,height};
+    const auto white = gfx::Color::rgb(0xffffff);
+    const auto accent = gfx::Color::rgb(0xff8395);
+    const gfx::Rect shell{box.x-7,box.y-7,width+14,height+93};
+    list.rounded_rect(shell.inset(-7),31,gfx::Color::rgb(0,.35f));
+    list.gradient_rect_h(shell,24,gfx::Color::rgb(0x291e2e),gfx::Color::rgb(0x161624));
+    list.rounded_rect(box,18,gfx::Color::rgb(0x060609));
     const float scale=std::min(box.w/std::max(1,texture_width_),box.h/std::max(1,texture_height_));
     const float w=texture_width_*scale,h=texture_height_*scale;
-    list.image(texture_,{box.cx()-w/2,box.cy()-h/2,w,h},gfx::kFullUv,gfx::Color::rgb(0xffffff),10);
-    if (player_->duration_s()>0)
-        list.rounded_rect({box.x,box.y+box.h-4,box.w*static_cast<float>(std::clamp(player_->clock_s()/player_->duration_s(),0.,1.)),4},2,gfx::Color::rgb(0xff3652));
-    ui::text(list,context_.fonts.semibold,"Circle   Full screen",box.cx(),box.y+box.h+31,22,
-             gfx::Color::rgb(0xffffff),gfx::Align::center);
+    list.image(texture_,{box.cx()-w/2,box.cy()-h/2,w,h},gfx::kFullUv,white,16);
+    const float base = box.y+box.h;
+    const double length = player_->duration_s();
+    if (length>0)
+    {
+        const float played = static_cast<float>(std::clamp(player_->clock_s()/length,0.,1.));
+        list.rounded_rect({box.x+14,base-3,width-28,4},2,white.with_alpha(.25f));
+        list.rounded_rect({box.x+14,base-3,(width-28)*played,4},2,accent);
+    }
+    const auto &face = context_.fonts.semibold;
+    const auto &title = video_view().info.title;
+    if (face.font) ui::text(list,face,face.font->fit(title.empty() ? "Now playing" : title,23,width-36),
+                            box.x+18,base+32,23,white);
+    if (s.swap_confirm)
+    {
+        list.line(box.x+20,base+51,box.x+34,base+65,2.5f,accent);
+        list.line(box.x+34,base+51,box.x+20,base+65,2.5f,accent);
+    }
+    else list.ring(box.x+27,base+58,8,2.5f,accent);
+    ui::text(list,context_.fonts.regular,"Full screen",box.x+49,base+65,20,accent);
+
 }
 
 void PlayerScreen::draw_dashboard(Frame &frame) const

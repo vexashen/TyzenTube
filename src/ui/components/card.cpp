@@ -284,11 +284,13 @@ void draw_card(Canvas &canvas, const ComponentStyle &style, const CardLook &look
     if (item.channel_portrait)
     {
         const Rect area = card_art(look, card);
-        const float r = std::min(area.h, area.w) * .455f;
+        list.gradient_rect_h(area,24,Color::rgb(0x242139),Color::rgb(0x191925));
+        const float r = std::min(area.h, area.w) * .405f;
+        list.ring(area.cx(),area.cy(),r+6,2,Color::rgb(0xff6586,.34f+.6f*focus));
         const float x = area.cx(), y = area.cy();
         const Rect square{x-r,y-r,2*r,2*r};
         if (item.texture)
-            list.image(item.texture, square, cover_uv(item.uv, item.image_aspect, square), kWhite, r);
+            list.image(item.texture, square, cover_uv(item.uv, item.image_aspect, square), kWhite.with_alpha(item.reveal), r);
         else
         {
             constexpr unsigned tones[] = {0x394977,0x79394f,0x285e60,0x59417a,0x78492b};
@@ -324,7 +326,10 @@ void draw_card(Canvas &canvas, const ComponentStyle &style, const CardLook &look
     const float radius = card_radius(style, look, frame);
 
     // ---- under the card: its shadow and its light ----
-    if (look.shadow && focus > 0.01f && casts_soft_shadow(theme))
+    if (item.verbatim && look.shadow && !look.info_box && frame.w>140)
+        list.shadow({frame.x+3,frame.y+8,frame.w-6,frame.h-3},radius,17.f+6.f*focus,
+                    Color::rgb(0x000008,.23f+.14f*focus));
+    else if (look.shadow && focus > 0.01f && casts_soft_shadow(theme))
     {
         const Color dark{theme.shadow.r, theme.shadow.g, theme.shadow.b,
                          std::max(theme.shadow.a, 0.34f) * focus};
@@ -366,8 +371,13 @@ void draw_card(Canvas &canvas, const ComponentStyle &style, const CardLook &look
     if (art)
         art(canvas, picture, picture_radius, item, focus);
     else if (item.texture != 0)
-        list.image(item.texture, picture, cover_uv(item.uv, item.image_aspect, picture), kWhite,
-                   picture_radius);
+    {
+        if (item.reveal < 1.f)
+            list.rounded_rect(picture,picture_radius,Color::rgb(0x232231));
+        const float u=item.reveal;
+        list.image(item.texture, picture, cover_uv(item.uv, item.image_aspect, picture),
+                   kWhite.with_alpha(u*u*(3.f-2.f*u)),picture_radius);
+    }
     else if (item.top.a > 0.0f)
         list.gradient_rect(picture, picture_radius, item.top,
                            item.bottom.a > 0.0f ? item.bottom : item.top);

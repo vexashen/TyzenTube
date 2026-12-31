@@ -12,6 +12,7 @@
 #include "yt/log.hpp"
 
 #include "app/glow.hpp"
+#include "app/screens.hpp"
 #include "app/guest_resume.hpp"
 #include "app/theme.hpp"
 #include "yt/service.hpp"
@@ -23,6 +24,11 @@ namespace
 
 const TourStep kTour[] = {
     {1.4f, 0, Direction::none, "start", 0, 0, 0, 0, 0},
+    {.25f,0,Direction::up,nullptr},
+    {.35f,0,Direction::right,nullptr},
+    {.45f,0,Direction::none,"shortcuts"},
+    {.25f,0,Direction::left,nullptr},
+    {.3f,action_bit(Action::confirm),Direction::none,nullptr},
     // Rows: right along "Recommended", down to "Trending".
     {0.6f, 0, Direction::right, nullptr, 0, 0, 0, 0, 0},
     {0.9f, 0, Direction::down, nullptr, 0, 0, 0, 0, 0},
@@ -59,6 +65,7 @@ HomeScreen::HomeScreen(Context &context) : context_(context)
 
 void HomeScreen::enter()
 {
+    quick_=leave_=false;
     feed_.enter();
     feed_.set_active(true);
     // Guest resume progress is local. Signed-in feeds already have revision counters.
@@ -99,7 +106,9 @@ void HomeScreen::refresh_from_service()
         std::size_t added = 0;
         for (yt::FeedItem item : context_.service.feed(yt::FeedKind::history).items)
         {
-            if (added >= 20) break;
+            if (added >= 32) break;
+            if (item.video_id.empty() || item.is_channel() || context_.personal.excludes(item,context_.settings)) continue;
+            if (std::any_of(rows.end()-added,rows.end(),[&](const auto &v){return v.video_id==item.video_id;})) continue;
             if (item.watched < 0.03f || item.watched > 0.95f)
                 continue;
             item.shelf = "Continue watching";
@@ -132,10 +141,45 @@ void HomeScreen::refresh_from_service()
     if (use_rows_)
     {
         if (!feed_.items().empty()) feed_.set_items({}, context_);
+        std::vector<yt::FeedItem> favorites;
+        for (const auto &pin : context_.personal.favorites)
+        {
+            yt::FeedItem item;
+            item.video_id=pin.channel_id;
+            item.title=pin.name;
+            item.thumbnail_url=pin.thumbnail_url;
+            item.detail=pin.subscribers;
+            item.shelf="Favorite channels";
+            if (item.is_channel() && !hide(item)) favorites.push_back(item);
+        }
+        auto second=std::find_if(rows.begin(),rows.end(),[&](const auto &v){
+            return !v.shelf.empty() && v.shelf!=rows.front().shelf;
+        });
+        rows.insert(second,favorites.begin(),favorites.end());
         rows_.set_items(rows, context_);
+        const auto old=quick_ ? links_[pick_].label : std::string{};
+        links_={{"For you",0}};
+        int resume=rows_.find_row("Continue watching");
+        if (resume>=0) links_.push_back({"Continue",resume});
+        else links_.push_back({"History",-1,kHistoryScreen});
+        int fav=rows_.find_row("Favorite channels");
+        if (fav>=0) links_.push_back({"Favorites",fav});
+        links_.push_back({"Subscriptions",-1,kSubscriptionsScreen});
+        links_.push_back({"Live",-1,kLiveScreen});
+        links_.push_back({"Music",-1,kMusicScreen});
+        if (!context_.personal.searches.empty())
+        {
+            const auto &q=context_.personal.searches.front();
+            links_.push_back({"Find   "+q,-1,kSearchScreen,q});
+        }
+        else links_.push_back({"Gaming",-1,kGamingScreen});
+        pick_=0;
+        for(int i=0;i<int(links_.size());++i)
+            if(links_[i].label==old) pick_=i;
     }
     else
     {
+        quick_=false;
         if (was_rows) rows_.set_items({}, context_);
         auto grid=view.items;
         shelf="Recommended";
@@ -172,6 +216,7 @@ void HomeScreen::refresh_from_service()
 
 void HomeScreen::update(const InputFrame &input, float dt, ui::Feedback &feedback)
 {
+    leave_=false;
     clock_ += dt;
     {
         // Settings > User interface > Layout: Glow puts the content under its
@@ -180,7 +225,11 @@ void HomeScreen::update(const InputFrame &input, float dt, ui::Feedback &feedbac
         if (feed_.grid().bounds().y != top)
         {
             feed_.grid().set_bounds({kContentX, top, kContentW, 1010.0f - top});
-            const float rows_top = content_top(context_.settings, 140.0f);
+        }
+        const float rows_top=full_ && glow_layout(context_.settings) ? 536.f : content_top(context_.settings,140.f);
+        if (last_top_!=rows_top)
+        {
+            last_top_=rows_top;
             rows_.set_bounds({kContentX, rows_top, kContentW, 1020.0f - rows_top});
         }
     }
@@ -233,6 +282,31 @@ void HomeScreen::update(const InputFrame &input, float dt, ui::Feedback &feedbac
     const yt::FeedBrief view = context_.service.feed_brief(yt::FeedKind::home);
     if (use_rows_)
     {
+        if (!glow_layout(context_.settings)) quick_=false;
+        if (quick_ || (full_ && glow_layout(context_.settings) && rows_.active_row()==0 && input.nav==Direction::up))
+        {
+            if (!quick_) { quick_=true; pick_=0; }
+            else if (input.is_pressed(Action::back) || input.nav==Direction::down) quick_=false;
+            else if (input.nav==Direction::left && !pick_) { leave_=true; quick_=false; }
+            else if (input.nav==Direction::left) --pick_;
+            else if (input.nav==Direction::right) pick_=std::min(pick_+1,int(links_.size())-1);
+            else if (input.is_pressed(Action::confirm))
+            {
+                const auto &link=links_[pick_];
+                if(link.row>=0) rows_.jump(link.row);
+                else
+                {
+                    context_.nav.go_to=true;
+                    context_.nav.screen_index=link.tab;
+                    context_.nav.home_search=link.query;
+                }
+                quick_=false;
+            }
+            if(input.nav!=Direction::none) feedback.play(audio::Cue::focus);
+            rows_.set_active(!quick_);
+            rows_.update(dt,context_);
+            return;
+        }
         rows_.set_active(true);
         if (rows_.handle(input, feedback) && rows_.has_activation())
         {
@@ -292,6 +366,28 @@ void HomeScreen::draw(const Context &context, Frame &frame) const
     {
         loading_cards(canvas,{kContentX,170,kContentW,760},context.settings.reduced_motion);
         return;
+    }
+    if (use_rows_ && full_ && glow_layout(context.settings) && context.fonts.semibold.font)
+    {
+        auto &list=frame.scene;
+        const auto &font=context.fonts.semibold;
+        float width=0;
+        for(const auto &link:links_) width+=std::min(190.f,font.measure(link.label,24))+76;
+        float x=kContentX+(kContentW-width)/2;
+        list.rounded_rect({x-8,426,width+16,78},39,gfx::Color::rgb(0x090914,.78f));
+        for(int i=0;i<int(links_.size());++i)
+        {
+            const auto &link=links_[i];
+            float w=std::min(190.f,font.measure(link.label,24))+68;
+            bool selected=quick_ && i==pick_;
+            bool current=!quick_ && link.row==rows_.active_row();
+            if(selected || current)
+                list.rounded_rect({x,434,w,62},31,gfx::Color::rgb(selected ? 0xfff5f7 : 0x452331));
+            if(current) list.circle(x+18,465,4,gfx::Color::rgb(0xff5175));
+            ui::text(list,font,font.font->fit(link.label,24,190),x+w/2,473,24,
+                     gfx::Color::rgb(selected ? 0x15141d : 0xfaf8ff),gfx::Align::center);
+            x+=w+8;
+        }
     }
     if (use_rows_)
         rows_.draw(canvas);

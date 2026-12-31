@@ -44,8 +44,8 @@ void style_cards(ui::CardLook &card, const Settings &settings)
         card.ring = true;
         card.focus_scale = 1.035f;
         card.lift = 3.0f;
-        card.shadow = false;
-        card.radius = 14.0f;
+        card.shadow = true;
+        card.radius = settings.rounded_cards ? 28.f : 0.f;
         card.title_lines = std::max(2, settings.title_lines);
     }
     else
@@ -56,7 +56,7 @@ void style_cards(ui::CardLook &card, const Settings &settings)
         card.focus_scale = 1.1f;
         card.lift = 6.0f;
         card.shadow = true;
-        card.radius = settings.rounded_cards ? 16.0f : 0.0f;
+        card.radius = settings.rounded_cards ? 24.0f : 0.0f;
     }
     if (settings.reduced_motion) { card.lift = 0; card.focus_scale = 1.f; }
 }
@@ -142,7 +142,11 @@ void GlowBackdrop::update(const yt::FeedItem *focused, ThumbCache &thumbs, float
         const bool full = texture != 0;
         if (!full) texture = thumbs.texture(layer->small_url);
         if (texture != layer->texture)
-            layer->tint = thumbs.tint(full ? layer->large_url : layer->small_url);
+        {
+            const auto &url=full ? layer->large_url : layer->small_url;
+            layer->tint = thumbs.tint(url);
+            layer->wash = thumbs.wash(url);
+        }
         layer->texture = texture;
     }
     current_.alpha = approach(current_.alpha, current_.texture != 0 ? 1.0f : 0.0f, dt * kFadePerS);
@@ -161,7 +165,7 @@ void GlowBackdrop::update(const yt::FeedItem *focused, ThumbCache &thumbs, float
         previous_ = Layer{};
 }
 
-void GlowBackdrop::draw_backdrop(gfx::DrawList &list,int scheme) const
+void GlowBackdrop::draw_backdrop(gfx::DrawList &list,int scheme,bool home) const
 {
     const auto base = scheme==4 ? gfx::Color::rgb(0) : scheme==5 ? gfx::Color::rgb(0x070e20) : kPage;
     const auto tint = scheme==4 ? base : scheme==5 ? gfx::mix(base,tone_,.25f) : tone_;
@@ -169,19 +173,48 @@ void GlowBackdrop::draw_backdrop(gfx::DrawList &list,int scheme) const
     list.rounded_rect({0,686,screen.w,screen.h-686}, 0.0f, base);
     list.rounded_rect({0.f,0.f,1920.f,686.f},0.f,tint);
     // Keep the text side dark. Artwork is fixed while the sidebar opens.
-    const gfx::Rect cover{640.0f,-34.0f,1280.0f,720.0f};
+    const gfx::Rect cover=home ? gfx::Rect{384,-108,1536,864} : gfx::Rect{512.0f,-57.0f,1408.0f,792.0f};
     const auto fallback = icon_texture("cinema");
     if (fallback && scheme<4)
         list.image(fallback,cover,gfx::kFullUv,kTitle.with_alpha(0.82f),0.0f);
     for (const Layer *layer : {&previous_, &current_})
     {
         if (layer->texture != 0 && layer->alpha > 0.0f)
+        {
+            const float zoom=home ? 1.f+.035f*(1.f-layer->alpha) : 1.f;
+            list.push_transform(zoom,cover.cx(),cover.cy(),0,0);
             list.image(layer->texture, cover, gfx::kFullUv,
                        gfx::Color::rgb(0xffffff, layer->alpha * kPictureAlpha), 0.0f);
+            list.pop_transform();
+        }
     }
-    list.gradient_rect_h({640.0f,0.0f,760.0f,686.0f},0.0f,tint,tint.with_alpha(0.0f));
-    list.gradient_rect({0.0f,245.0f,1920.0f,441.0f},0.0f,base.with_alpha(0.0f),base);
-    list.gradient_rect({640.0f,0.0f,1280.0f,190.0f},0.0f,tint.with_alpha(0.85f),tint.with_alpha(0.0f));
+    if(home)
+    {
+        list.gradient_rect_h({355,0,1040,686},0,tint,tint.with_alpha(0));
+        list.gradient_rect({0,210,1920,226},0,base.with_alpha(0),base);
+        list.rounded_rect({0,436,1920,644},0,base);
+        if(scheme!=4)
+        {
+            for(int i=0;i<5;++i)
+            {
+                auto stop=[&](int j){
+                    auto color=gfx::mix(base,gfx::Color::rgb(j<3 ? 0x285460 : 0x58273e),.44f);
+                    for(auto layer : {&previous_,&current_})
+                        if(layer->texture && layer->alpha>0)
+                            color=gfx::mix(color,gfx::Color::rgb(layer->wash[j]),.70f*layer->alpha);
+                    return color.with_alpha(.46f);
+                };
+                list.gradient_rect_h({384.f*i,436,384,644},0,stop(i),stop(i+1));
+            }
+            list.gradient_rect({0,436,1920,130},0,base,base.with_alpha(0));
+            list.gradient_rect({0,790,1920,290},0,base.with_alpha(0),base);
+        }
+        list.gradient_rect({355,0,1565,170},0,tint.with_alpha(.74f),tint.with_alpha(0));
+        return;
+    }
+    list.gradient_rect_h({512.0f,0.0f,890.0f,686.0f},0.0f,tint,tint.with_alpha(0.0f));
+    list.gradient_rect({0.0f,215.0f,1920.0f,520.0f},0.0f,base.with_alpha(0.0f),base);
+    list.gradient_rect({512.0f,0.0f,1408.0f,190.0f},0.0f,tint.with_alpha(0.85f),tint.with_alpha(0.0f));
 }
 
 void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool home, bool swap, float hold) const
@@ -207,15 +240,15 @@ void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool h
         list.rounded_rect({right,94,w,36},10,gfx::Color::rgb(0x303034));
         ui::text(list,fonts.semibold,duration_,right+w/2,119,20,kTitle,gfx::Align::center);
     }
-    const float y = ui::paragraph(list,fonts.display,title_,x,187,50,940,58,kTitle,2);
+    const float y = ui::paragraph(list,fonts.display,title_,x,187,home ? 56.f : 50.f,940,home ? 62.f : 58.f,kTitle,2);
     if (!meta_.empty())
         ui::text(list,fonts.regular,fonts.regular.font->fit(meta_,24,920),x,y+8,24,kMeta);
     list.pop_transform();
-    list.push_transform(1.f,0.f,0.f,0.f,-48.f);
+    list.push_transform(1.f,0.f,0.f,0.f,home ? -34.f : -48.f);
     if (home)
     {
         const char *action = collection_ ? "Open" : live_ ? "Watch live" : "Play";
-        list.gradient_rect_h({x,375,185,62},19,gfx::Color::rgb(0xffadb2),kAccent);
+        list.gradient_rect_h({x,375,185,62},31,kTitle,gfx::Color::rgb(0xffe6ec));
         const auto dark = gfx::Color::rgb(0x101010);
         if (swap) list.ring(x+36,406,11,3,dark);
         else
@@ -224,7 +257,7 @@ void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool h
             list.line(x+44,398,x+28,414,3,dark);
         }
         ui::text(list,fonts.semibold,action,x+106,415,24,dark,gfx::Align::center);
-        list.rounded_rect({x+200,375,196,62},19,gfx::Color::rgb(0x292938));
+        list.rounded_rect({x+200,375,196,62},31,gfx::Color::rgb(0x292938));
         list.rounded_rect({x+226,396,20,20},3,kTitle);
         list.rounded_rect({x+229,399,14,14},1,gfx::Color::rgb(0x292938));
         ui::text(list,fonts.semibold,"More",x+265,415,24,kTitle);

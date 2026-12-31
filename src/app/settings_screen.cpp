@@ -136,10 +136,10 @@ enum : int
 constexpr std::size_t kMaxAccounts = 3;
 
 constexpr int kColumns = 2;
-constexpr float kTileW = 750.0f;
+constexpr float kTileW = 800.0f;
 constexpr float kTileH = 116.0f;
-constexpr float kTileGap = 14.0f;
-constexpr float kGridX = 170.0f;
+constexpr float kTileGap = 18.0f;
+constexpr float kGridX = 160.0f;
 constexpr float kGridY = 180.0f;
 
 constexpr int kHeights[] = {720, 1080, 1440, 2160, 4320};
@@ -267,7 +267,15 @@ ui::Form &SettingsScreen::add_tile(const char *label, Icon icon)
     tile.icon = icon;
     tile.form = std::make_unique<ui::Form>();
     tile.form->style.theme = youtube_theme();
-    tile.form->set_bounds({480.0f, 220.0f, 960.0f, 740.0f});
+    tile.form->style.row_height = 82.f;
+    tile.form->style.header_size = 22.f;
+    tile.form->style.description_size = 23.f;
+    tile.form->style.padding = 36.f;
+    tile.form->style.gap = 14.f;
+    tile.form->style.theme.radius = 18.f;
+    tile.form->style.theme.accent = gfx::Color::rgb(0xff7185);
+    tile.form->style.theme.surface = gfx::Color::rgb(0x201e2e);
+    tile.form->set_bounds({665.f, 199.f, 1054.f, 734.f});
     tiles_.push_back(std::move(tile));
     return *tiles_.back().form;
 }
@@ -789,7 +797,15 @@ void SettingsScreen::rebuild_accounts()
     accounts_key_ = key;
     auto form = std::make_unique<ui::Form>();
     form->style.theme = youtube_theme();
-    form->set_bounds({480.0f, 220.0f, 960.0f, 740.0f});
+    form->style.row_height = 82.f;
+    form->style.header_size = 22.f;
+    form->style.description_size = 23.f;
+    form->style.padding = 36.f;
+    form->style.gap = 14.f;
+    form->style.theme.radius = 18.f;
+    form->style.theme.accent = gfx::Color::rgb(0xff7185);
+    form->style.theme.surface = gfx::Color::rgb(0x201e2e);
+    form->set_bounds({665.f, 199.f, 1054.f, 734.f});
     form->add_header("Accounts on this console");
     for (std::size_t i = 0; i < accounts.size(); ++i)
     {
@@ -1521,20 +1537,34 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
     {
         // One group's options, under its name.
         const Tile &tile = tiles_[static_cast<std::size_t>(open_)];
-        ui::text(list, context.fonts.semibold, tile.label, 480.0f, 170.0f, 40.0f,
-                 gfx::Color::rgb(0xf1f1f1));
-        tile.form->draw(canvas);
+        const auto coral = gfx::Color::rgb(0xff8395);
+        const auto white = gfx::Color::rgb(0xfaf8ff);
+        list.gradient_rect_h({112,0,1808,1080},0,gfx::Color::rgb(0x181525),gfx::Color::rgb(0x0b0b13));
+        list.rounded_rect({612,160,1160,812},32,gfx::Color::rgb(0xffffff,.045f));
+        list.rounded_rect({kGridX,202,92,92},26,gfx::Color::rgb(0x69304b));
+        const gfx::Rect icon{kGridX+21,223,50,50};
+        if (!app::draw_icon(list,icon_name(tile.icon),icon,white)) draw_icon(list,tile.icon,icon);
+        ui::text(list,context.fonts.semibold,"SETTINGS",kGridX,355,23,coral);
+        ui::paragraph(list,context.fonts.display,tile.label,kGridX,418,46,403,54,white,2);
         if (tile.icon == Icon::accounts)
-            ui::text(list, context.fonts.regular,
-                     context.service.signed_in() ? "Signed in" : "Not signed in", 480.0f, 1000.0f,
-                     22.0f, gfx::Color::rgb(0x999999));
+            ui::text(list,context.fonts.regular,context.service.signed_in() ? "Signed in" : "Not signed in",
+                     kGridX,534,25,gfx::Color::rgb(0xccc6dc));
+        list.rounded_rect({kGridX,594,354,2},1,white.with_alpha(.12f));
+        if (context.settings.swap_confirm)
+        {
+            list.line(kGridX+5,634,kGridX+23,652,3,coral);
+            list.line(kGridX+23,634,kGridX+5,652,3,coral);
+        }
+        else list.ring(kGridX+14,643,11,2.5f,coral);
+        ui::text(list,context.fonts.semibold,"Back to settings",kGridX+45,651,23,white);
+        tile.form->draw(canvas);
         return;
     }
     static const std::string version_label=[] {
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.27.0");
+            return std::string("TyzenTube   v1.32.0");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);
@@ -1569,8 +1599,8 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
             ui::text(list,context.fonts.regular,notes[i],x+140,y+87,23,gfx::Color::rgb(0xc9c6d6));
         if (focused)
         {
-            list.line(x+688,y+46,x+700,y+58,4,coral);
-            list.line(x+700,y+58,x+688,y+70,4,coral);
+            list.line(x+kTileW-62,y+46,x+kTileW-50,y+58,4,coral);
+            list.line(x+kTileW-50,y+58,x+kTileW-62,y+70,4,coral);
         }
     }
 }

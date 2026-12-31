@@ -5,6 +5,7 @@
 #include "app/row_scroll.hpp"
 
 #include <cmath>
+#include <algorithm>
 
 namespace hui::app
 {
@@ -16,20 +17,35 @@ bool RowScroll::set_pitch(float pitch)
     // Scale the offset with the rows so the same row stays in view (and a
     // glide in progress carries on from the same place).
     if (pitch_ > 0.0f)
+    {
         offset_ *= pitch / pitch_;
+        origin_ *= pitch / pitch_;
+    }
     pitch_ = pitch;
     return true;
 }
 
 void RowScroll::jump_to(int row)
 {
+    destination_ = -1;
     offset_ = target(row);
 }
 
 void RowScroll::glide(int row, float dt)
 {
     const float goal = target(row);
-    offset_ += (goal - offset_) * (1.0f - std::exp(-14.0f * dt));
+    if (goal == offset_) { destination_ = -1; return; }
+    if (destination_ != row)
+    {
+        destination_ = row;
+        origin_ = offset_;
+        elapsed_ = 0;
+    }
+    // Retarget from the visible position, even on a fast reversal.
+    elapsed_ += std::max(0.f,dt);
+    const float t = std::min(1.f,elapsed_/.215f);
+    const float remaining = 1.f-t;
+    offset_ = goal + (origin_-goal)*remaining*remaining*remaining;
     if (std::fabs(goal - offset_) < 0.5f)
         offset_ = goal;
 }

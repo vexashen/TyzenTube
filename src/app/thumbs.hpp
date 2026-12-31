@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -44,6 +45,7 @@ class ThumbCache
     // storage was found full.
     void make_room();
     // width / height of a loaded image, 0 while it is not loaded.
+    std::array<unsigned,6> wash(const std::string &url) const;
     unsigned tint(const std::string &url) const;
     float aspect(const std::string &url) const;
     // Registers an already decoded image (the QR bitmap) under `key`.

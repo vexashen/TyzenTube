@@ -40,9 +40,11 @@ SubscriptionsScreen::SubscriptionsScreen(Context &context, yt::FeedKind kind)
     subs_.set_active(true);
 
     sign_in_.style.theme = youtube_theme();
+    sign_in_.style.theme.primary = gfx::Color::rgb(0xd52a50);
+    sign_in_.style.theme.radius = 20.f;
     sign_in_.style.role = ui::ButtonRole::primary;
     sign_in_.label = "Sign in";
-    sign_in_.set_bounds({810.0f, 560.0f, 300.0f, 64.0f});
+    sign_in_.set_bounds({kContentX+8.f, 607.f, 246.f, 70.f});
     sign_in_.set_active(true);
 
     // The group tabs only show; Triangle turns them (Left and Right belong
@@ -278,17 +280,20 @@ void SubscriptionsScreen::draw(const Context &context, Frame &frame) const
 
     if (!context.service.signed_in())
     {
-        ui::Panel panel;
-        panel.style.theme = youtube_theme();
-        panel.set_bounds({610.0f, 300.0f, 700.0f, 420.0f});
-        panel.draw(canvas);
-        ui::text(canvas.list, context.fonts.semibold, title(), 960.0f, 400.0f, 40.0f,
-                 gfx::Color::rgb(0xf1f1f1), gfx::Align::center);
-        ui::text(canvas.list, context.fonts.regular,
-                 kind_ == yt::FeedKind::history   ? "Sign in to see your watch history."
-                 : kind_ == yt::FeedKind::library ? "Sign in to see your playlists."
-                                                  : "Sign in to see your subscriptions.",
-                 960.0f, 470.0f, 24.0f, gfx::Color::rgb(0xaaaaaa), gfx::Align::center);
+        const auto accent = gfx::Color::rgb(0xff7185);
+        const auto white = gfx::Color::rgb(0xfffaff);
+        canvas.list.gradient_rect_h({0,0,1240,1080},0,gfx::Color::rgb(0x10101b),
+                                    gfx::Color::rgb(0x10101b,0));
+        canvas.list.rounded_rect({kContentX,318,7,24},3,accent);
+        ui::text(canvas.list,context.fonts.semibold,"YOUR LIBRARY",kContentX+23,340,23,accent);
+        ui::text(canvas.list,context.fonts.display,title(),kContentX,438,68,white);
+        const char *description = kind_ == yt::FeedKind::history
+                ? "Sign in to pick up where you left off across your devices."
+                : kind_ == yt::FeedKind::library
+                ? "Sign in to find your playlists, liked videos and Watch later."
+                : "Sign in to see the latest uploads from channels you follow.";
+        ui::paragraph(canvas.list,context.fonts.regular,description,kContentX,503,30,820,41,
+                      gfx::Color::rgb(0xc9c6d6),2);
         sign_in_.draw(canvas);
         return;
     }

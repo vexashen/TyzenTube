@@ -20,7 +20,7 @@ namespace
 {
 
 constexpr float kItemWidth = 400.0f;
-constexpr float kRowGap = 18.0f;
+constexpr float kRowGap = 25.0f;
 
 void style_shelf(ui::Carousel &shelf)
 {
@@ -32,14 +32,14 @@ void style_shelf(ui::Carousel &shelf)
     shelf.style.counter = true;
     shelf.style.title_size = 32.0f;
     shelf.style.title_muted = false; // SmartTube's row titles are white
-    shelf.style.title_gap = 14.0f;
+    shelf.style.title_gap = 20.0f;
     shelf.style.edge_fade = 0.0f;
     shelf.style.exits.left = true;
     shelf.style.card.art_aspect = 16.0f / 9.0f;
     shelf.style.card.text = ui::CardText::below;
     shelf.style.card.title_size = 21.0f;
     shelf.style.card.subtitle_size = 18.0f;
-    shelf.style.card.text_gap = 10.0f;
+    shelf.style.card.text_gap = 15.0f;
     shelf.style.card.badge_corner = ui::CardCorner::bottom_right;
     shelf.style.card.badge_size = 15.0f;
     shelf.style.card.focus_scale = 1.1f; // Leanback's zoom on the focused card
@@ -69,6 +69,12 @@ ui::CardItem card_for(const yt::FeedItem &item)
     card.badge = item.live             ? std::string("LIVE")
                  : item.length_s > 0.0 ? format_duration(item.length_s)
                                        : item.badge;
+    if(item.shelf=="Continue watching" && item.watched>0 && item.watched<1)
+    {
+        const auto remaining=item.length_s>0 ? format_duration(item.length_s*(1-item.watched))+" left"
+                                              : std::to_string(int(item.watched*100))+"% watched";
+        card.subtitle=remaining+(item.author.empty() ? "" : "  ·  "+item.author);
+    }
     card.progress = item.watched >= 0.0f ? std::max(item.watched, 0.03f) : -1.0f;
     return card;
 }
@@ -88,6 +94,22 @@ int RowsView::shelf_count(const std::vector<yt::FeedItem> &items)
         }
     }
     return count;
+}
+
+int RowsView::find_row(const std::string &name) const
+{
+    for (int i=0;i<int(rows_.size());++i)
+        if (rows_[i]->title==name) return i;
+    return -1;
+}
+
+void RowsView::jump(int index)
+{
+    if (index<0 || index>=int(rows_.size())) return;
+    rows_[focus_row_]->shelf.set_active(false);
+    focus_row_=index;
+    scroll_.jump_to(index);
+    rows_[index]->shelf.set_active(active_);
 }
 
 void RowsView::set_bounds(const gfx::Rect &bounds)
@@ -352,14 +374,15 @@ void RowsView::update(float dt, const Context &context)
                 auto &card = row->shelf.item(i);
                 const auto &url = row->thumbnail_urls[static_cast<std::size_t>(i)];
                 const int rank = index == focus_row_ && i == focus ? 3 :
-                    index >= focus_row_ && index <= focus_row_+1 && i >= focus && i < focus+4 ? 2 : 0;
+                    index == focus_row_ && i >= focus-1 && i < focus+4 ? 2 :
+                    index == focus_row_+1 && i>=focus && i<focus+4 ? 1 : 0;
                 const auto texture = context.thumbs.texture(url,rank);
                 if (card.channel_portrait && texture && texture != card.texture)
                 {
                     const float aspect = context.thumbs.aspect(url);
                     card.image_aspect = aspect > 0 ? aspect : 1.f;
                 }
-                card.texture = texture;
+                card.update_art(texture,dt,context.settings.reduced_motion);
             }
         }
         row->shelf.update(dt);

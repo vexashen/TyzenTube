@@ -261,12 +261,13 @@ void Carousel::update(float dt)
     retarget(style.reduced_motion);
     // The focus must feel immediate whatever the theme's pace, and a hard
     // bounce on it reads as a glitch: both are clamped (as in ui::Highlight).
-    position_.update(dt, std::max(style.omega(), 18.0f), std::max(style.damping(), 0.78f));
-    scroll_.update(dt, std::max(style.omega(), 14.0f));
+    position_.update(dt, std::max(style.omega(), 24.0f), std::max(style.damping(), 0.96f));
+    scroll_.update(dt, std::max(style.omega(), 21.0f));
     page_.update(dt, std::max(style.omega(), 18.0f));
     glow_.update(dt, 8.0f);
     active_amount_.target = active_ ? 1.0f : 0.0f;
-    active_amount_.update(dt, 18.0f);
+    if (style.reduced_motion) active_amount_.snap(active_amount_.target);
+    else active_amount_.update(dt, 26.0f);
     press_.update(dt, 10.0f);
     refusal_.update(dt, 9.0f);
     // A ring that has been turned comes back to small numbers while it

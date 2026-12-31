@@ -120,6 +120,7 @@ struct Entry
     int width = 0;
     int height = 0;
     unsigned tint = 0;
+        std::array<unsigned,6> wash{};
     bool failed = false;
 };
 
@@ -154,6 +155,7 @@ struct ThumbCache::Impl
         int height = 0;
         std::vector<std::uint8_t> rgba;
         unsigned tint = 0;
+        std::array<unsigned,6> wash{};
         bool failed = false;
     };
     std::vector<Ready> ready;
@@ -266,7 +268,26 @@ struct ThumbCache::Impl
                          (pressure && key.find("/hq720.jpg") != std::string::npos))
                     shrink(result.rgba, result.width, result.height);
                 if (!result.failed)
+                {
                     result.tint = cinema_color(result.rgba,result.width,result.height);
+                    // Six overlapping box filters on the worker, only for hero candidates.
+                    if(key.ends_with("/mqdefault.jpg") || key.ends_with("/hq720.jpg"))
+                    {
+                        for(int i=0;i<6;++i)
+                        {
+                            unsigned r=0,g=0,b=0,n=0;
+                            int center=i*(result.width-1)/5;
+                            int span=result.width/5;
+                            for(int y=0;y<result.height;y+=std::max(1,result.height/16))
+                                for(int x=std::max(0,center-span);x<=std::min(result.width-1,center+span);x+=std::max(1,result.width/36))
+                                {
+                                    const auto *c=&result.rgba[4*(y*result.width+x)];
+                                    r+=c[0]; g+=c[1]; b+=c[2]; ++n;
+                                }
+                            if(n) result.wash[i]=((r/n)<<16)|((g/n)<<8)|(b/n);
+                        }
+                    }
+                }
             }
             else
             {
@@ -452,6 +473,12 @@ void ThumbCache::set_quiet(bool quiet)
     impl_->wake.notify_all();
 }
 
+std::array<unsigned,6> ThumbCache::wash(const std::string &url) const
+{
+    auto it=impl_->entries.find(url);
+    return it==impl_->entries.end() ? std::array<unsigned,6>{} : it->second.wash;
+}
+
 unsigned ThumbCache::tint(const std::string &url) const
 {
     const auto it = impl_->entries.find(url);
@@ -579,6 +606,7 @@ void ThumbCache::pump(bool interactive)
         entry.texture = texture;
         entry.seen = impl_->frame;
         entry.tint = item.tint;
+        entry.wash = item.wash;
         entry.width = item.width;
         entry.height = item.height;
         entry.last_used = ++impl_->clock;

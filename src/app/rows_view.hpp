@@ -22,6 +22,9 @@ namespace hui::app
 class RowsView
 {
   public:
+    int active_row() const { return focus_row_; }
+    int find_row(const std::string &name) const;
+    void jump(int index);
     void set_bounds(const gfx::Rect &bounds);
     const gfx::Rect &bounds() const
     {

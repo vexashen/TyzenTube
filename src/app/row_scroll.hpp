@@ -51,6 +51,8 @@ class RowScroll
 
   private:
     float pitch_ = 0.0f;
+    float origin_ = 0, elapsed_ = 0;
+    int destination_ = -1;
     float offset_ = 0.0f;
 };
 

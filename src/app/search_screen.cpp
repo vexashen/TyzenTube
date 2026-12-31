@@ -33,6 +33,7 @@ const TourStep kTour[] = {
     // Circle closes the keyboard, down walks onto the channel row, confirm
     // opens the first card. The snapshot fixture injects that channel's page.
     {0.6f, hui::action_bit(Action::back), Direction::none, nullptr},
+    {0.4f, 0, Direction::none, "returned"},
     {0.6f, 0, Direction::down, nullptr},
     {0.8f, hui::action_bit(Action::confirm), Direction::none, nullptr},
     {1.0f, 0, Direction::none, "channel"},
@@ -218,6 +219,9 @@ void SearchScreen::set_keyboard_language(const std::string &language)
 SearchScreen::SearchScreen(Context &context) : context_(context)
 {
     field_.style.theme = youtube_theme();
+    field_.style.theme.radius = 19.f;
+    field_.style.theme.surface = gfx::Color::rgb(0x282639);
+    field_.style.theme.surface_high = gfx::Color::rgb(0x302b42);
     field_.set_placeholder("Search videos");
     // provider stays empty: no suggestions from the network.
     field_.set_bounds({kContentX, 140.0f, kContentW, 64.0f});
@@ -240,29 +244,30 @@ SearchScreen::SearchScreen(Context &context) : context_(context)
     // The PlayStation's own keyboard: a full-width dark band at the bottom,
     // grey keys, the focused one white with dark text, Done a lighter key; Square
     // deletes, Triangle types a space, L2 shifts, R2 switches to symbols.
-    static const ui::Theme kPs5Keys = []
+    static const ui::Theme kKeyboardTheme = []
     {
         ui::Theme theme = youtube_theme();
-        theme.surface = gfx::Color::rgb(0x3d3d3d);
-        theme.surface_high = gfx::Color::rgb(0x3d3d3d);
-        theme.secondary = gfx::Color::rgb(0x3d3d3d);
+        theme.surface = gfx::Color::rgb(0x343146);
+        theme.surface_high = gfx::Color::rgb(0x343146);
+        theme.secondary = gfx::Color::rgb(0x343146);
         theme.text = gfx::Color::rgb(0xffffff);
         theme.accent = gfx::Color::rgb(0xffffff);
         theme.focus = gfx::Color::rgb(0xffffff);
-        theme.primary = gfx::Color::rgb(0x9a9a9a);    // the Done key, lighter than the rest
+        theme.primary = gfx::Color::rgb(0xff92a2);    // the Done key, lighter than the rest
         theme.on_primary = gfx::Color::rgb(0x111111); // dark text on the white focus
-        theme.radius = 8.0f;
+        theme.radius = 14.0f;
         return theme;
     }();
-    keys_.style.theme = kPs5Keys;
+    keys_.style.theme = kKeyboardTheme;
     keys_.style.panel = false;
     keys_.style.highlight.color = gfx::Color::rgb(0xffffff);
     keys_.style.highlight.breathe = false;
-    keys_.style.gap = 10.0f;
+    keys_.style.gap = 11.0f;
+    keys_.style.radius = 15.f;
     keys_.style.label_size = 32.0f;
     keys_.style.bindings = ui::KeyboardBindings::standard();
     set_keyboard_language(i18n::language());
-    keys_.set_bounds({300.0f, 640.0f, 1320.0f, 410.0f});
+    keys_.set_bounds({279.0f, 637.0f, 1362.0f, 360.0f});
     // Up from the top row leaves for the suggestion row above it.
     keys_.style.exits.up = true;
     keys_.on_text = [this](std::string_view text) { field_.insert(text); };
@@ -277,9 +282,9 @@ SearchScreen::SearchScreen(Context &context) : context_(context)
     // Channel avatars: square art, the name and the subscriber line under it.
     channels_.style.theme = youtube_theme();
     channels_.style.mode = ui::CarouselMode::leading;
-    channels_.style.item_width = 104.0f;
+    channels_.style.item_width = 194.0f;
     channels_.style.gap = 24.0f;
-    channels_.style.card.art_aspect = 1.0f;
+    channels_.style.card.art_aspect = 1.72f;
     channels_.style.card.text = ui::CardText::below;
     channels_.style.card.title_size = 22.0f;
     channels_.style.card.subtitle_size = 18.0f;
@@ -394,6 +399,12 @@ void SearchScreen::build_chips()
         chips_.push_back(chip);
         chip_recent_.push_back(recent);
     };
+    // Reserve room for recent queries and live completions.
+    for(const auto &pin:context_.personal.searches)
+    {
+        if(chips_.size()>=2) break;
+        if(needle.empty() || lower(pin).find(needle)!=std::string::npos) add(pin,false);
+    }
     // The account's own searches first: the ones that start with what is
     // typed (all of the newest with nothing typed).
     if (context_.settings.search_history)
@@ -539,9 +550,11 @@ void SearchScreen::draw_chips(ui::Canvas &canvas, const Context &context) const
         if (x + w > kLeft - 1.0f && x < kRight + 1.0f)
         {
             const bool focused = active && static_cast<int>(i) == chip_focus_;
+            const auto &pins=context.personal.searches;
+            const bool pinned=std::find(pins.begin(),pins.end(),chips_[i])!=pins.end();
             canvas.list.rounded_rect({x, kY, w, kHeight}, kHeight * 0.5f,
                                      focused ? gfx::Color::rgb(0xffffff)
-                                             : gfx::Color::rgb(0x303033, 0.98f));
+                                             : gfx::Color::rgb(pinned ? 0x67304b : 0x292938, 0.98f));
             const std::string label = context.fonts.regular.font->fit(chips_[i], kSize, w - kPad * 2.0f);
             ui::text(canvas.list, context.fonts.regular, label, x + kPad, kY + 33.0f, kSize,
                      focused           ? gfx::Color::rgb(0x111111)
@@ -551,11 +564,11 @@ void SearchScreen::draw_chips(ui::Canvas &canvas, const Context &context) const
         x += w + kGap;
     }
     canvas.list.pop_clip();
-    ui::text(canvas.list, context.fonts.semibold, "Suggestions", kLeft, kY - 12.0f,
+    ui::text(canvas.list, context.fonts.semibold, asked_.empty() ? "Quick searches" : "Suggestions", kLeft, kY - 12.0f,
              21.0f, gfx::Color::rgb(0xffffff));
     if (!active)
         ui::text(canvas.list, context.fonts.regular, "Up to select", kRight, kY - 12.0f, 18.0f,
-                 gfx::Color::rgb(0x9a9a9a), gfx::Align::right);
+                 gfx::Color::rgb(0xff92a2), gfx::Align::right);
 }
 
 void SearchScreen::run_search()
@@ -591,6 +604,7 @@ void SearchScreen::refresh_results()
         ui::CardItem card;
         card.verbatim = true;
         card.title = channel.name.empty() ? channel.channel_id : channel.name;
+        card.channel_portrait = true;
         card.subtitle = channel.subscribers;
         card.texture = context_.thumbs.texture(channel.thumbnail_url);
         card.image_aspect = 1.0f;
@@ -1035,16 +1049,19 @@ void SearchScreen::draw(const Context &context, Frame &frame) const
     {
         channels_.draw(canvas);
     }
-    results_.draw(canvas, context);
+    if (!typing()) results_.draw(canvas, context);
 
     if (!in_channel_)
     {
         // Which filters the next search carries, above the field.
         const std::string summary = filter_summary();
-        const std::string line = summary.empty() ? std::string("Triangle: search filters")
-                                                 : "Filters: " + summary + "   (Triangle)";
-        ui::text(canvas.list, context.fonts.regular, line.c_str(), kContentX, 122.0f, 20.0f,
-                 summary.empty() ? gfx::Color::rgb(0x777777) : gfx::Color::rgb(0xcfcfcf));
+        ui::text(canvas.list,context.fonts.display,"Search",kContentX,106,43,gfx::Color::rgb(0xfffafc));
+        if (spot_ != Spot::keyboard && spot_ != Spot::suggestions)
+        {
+            const auto filters = summary.empty() ? std::string("Triangle   Filters") : "Filters   "+summary;
+            ui::text(canvas.list,context.fonts.semibold,context.fonts.semibold.font->fit(filters,23,980),
+                     kContentX+212,102,23,gfx::Color::rgb(0xff92a2));
+        }
     }
     if (filters_open_)
     {
@@ -1060,16 +1077,11 @@ void SearchScreen::draw(const Context &context, Frame &frame) const
 
     frame.glass = frame.glass_texture != 0;
     ui::Canvas overlay{frame.overlay, context.fonts, frame.glass_texture, clock_};
-    overlay.list.rounded_rect({0.0f, 0.0f, gfx::kVirtualWidth, gfx::kVirtualHeight}, 0.0f,
-                              gfx::Color::rgb(0x000000, 0.5f));
-    if (spot_ == Spot::keyboard || spot_ == Spot::suggestions)
-    {
-        // The PlayStation keyboard's band behind the keys.
-        overlay.list.rounded_rect({0.0f, 612.0f, gfx::kVirtualWidth, gfx::kVirtualHeight - 612.0f},
-                                  0.0f, gfx::Color::rgb(0x1a1a1a, 0.97f));
-        overlay.list.rounded_rect({0.0f, 612.0f, gfx::kVirtualWidth, 2.0f}, 0.0f,
-                                  gfx::Color::rgb(0x3d3d3d));
-    }
+    overlay.list.gradient_rect({0,0,1920,1080},0,gfx::Color::rgb(0x080811,.05f),
+                               gfx::Color::rgb(0x080811,.91f));
+    overlay.list.rounded_rect({235,600,1450,440},36,gfx::Color::rgb(0x090911,.66f));
+    overlay.list.gradient_rect_h({243,601,1434,428},32,gfx::Color::rgb(0x19192a),gfx::Color::rgb(0x241928));
+    overlay.list.rounded_rect({920,616,80,4},2,gfx::Color::rgb(0xff879c));
     keys_.draw(overlay);
     // The field above the dimmed page, so a filled-in suggestion reads, and
     // the suggestion row just over the keys.

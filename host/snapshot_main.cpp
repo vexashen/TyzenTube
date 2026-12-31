@@ -32,6 +32,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include "yt/image.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -126,6 +128,23 @@ std::vector<yt::FeedItem> feed_fixture()
 class PreviewPlayer final : public yt::Player
 {
   public:
+    explicit PreviewPlayer(const std::string &assets)
+    {
+        if (!std::getenv("TYZEN_STILL")) return;
+        std::ifstream input(assets+"/icons/cinema.png",std::ios::binary);
+        const std::string data((std::istreambuf_iterator<char>(input)),{});
+        std::vector<std::uint8_t> frame;
+        std::string error;
+        int w=0,h=0;
+        if (yt::decode_image(data,&w,&h,&frame,&error))
+        {
+            pixels_=std::move(frame);
+            width_=w;
+            height_=h;
+            clock_=465;
+            still_=true;
+        }
+    }
     void set_decode_mode(yt::DecodeMode mode) override
     {
         // The preview has no decoder; the switch is accepted and ignored.
@@ -209,8 +228,10 @@ class PreviewPlayer final : public yt::Player
     }
 
   private:
+    bool still_ = false;
     void paint()
     {
+        if (still_) { fresh_=true; return; }
         static const std::uint8_t bars[8][3] = {{255, 255, 255}, {255, 255, 0}, {0, 255, 255},
                                                 {0, 255, 0},     {255, 0, 255}, {255, 0, 0},
                                                 {0, 0, 255},     {16, 16, 16}};
@@ -386,6 +407,13 @@ int main(int argc, char **argv)
         "Chapters:\n0:00 Intro\n1:30 The player answer\n6:10 Streams and ranges\n"
         "14:45 SponsorBlock\n\nThanks for watching!";
     video.info.length_s = 1548.0;
+    if (std::getenv("TYZEN_STILL"))
+    {
+        video.info.title = "The art of light and motion";
+        video.info.author = "Studio Sessions";
+        video.chapters = {{0,"Introduction"},{160,"Sketches"},{403,"Color and contrast"},
+                          {790,"Working with light"},{1130,"The final sequence"}};
+    }
     if (std::getenv("TIZEN_SEEK_TEST"))
         video.info.storyboard_spec = "fixture://seek/$L|320#180#1#1#1#1550000#one#none";
     // A realistic ladder for the quality menu: AVC to 1080p, VP9 to 2160p.
@@ -434,7 +462,7 @@ int main(int argc, char **argv)
     }
     else
     {
-        service.inject_video(video, std::make_unique<PreviewPlayer>());
+        service.inject_video(video, std::make_unique<PreviewPlayer>(assets));
     }
 
     hui::app::init_icons(renderer.batch(), assets + "/icons");

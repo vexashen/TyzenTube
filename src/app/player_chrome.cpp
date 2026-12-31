@@ -23,18 +23,18 @@ namespace
 // SmartTube's player overlay, measured off its 1080p layout.
 constexpr float kLeft = 112.0f;
 constexpr float kRight = 1808.0f;
-constexpr float kTitleY = 600.0f;
-constexpr float kSubtitleY = 652.0f;
-constexpr float kTopRowY = 784.0f;
-constexpr float kTrackY = 858.0f;
+constexpr float kTitleY = 581.0f;
+constexpr float kSubtitleY = 633.0f;
+constexpr float kTopRowY = 762.0f;
+constexpr float kTrackY = 850.0f;
 constexpr float kBottomRowY = 936.0f;
-constexpr float kButtonRadius = 42.0f; // the grey circle behind the focused icon
-constexpr float kButtonPitch = 116.0f;
+constexpr float kButtonRadius = 38.0f; // the grey circle behind the focused icon
+constexpr float kButtonPitch = 112.0f;
 constexpr float kQuarter = 1.5707963f;
 
 const gfx::Color kInk = gfx::Color::rgb(0xffffff);
 const gfx::Color kMuted = gfx::Color::rgb(0xc8c8c8);
-const gfx::Color kRed = gfx::Color::rgb(0xff203d);
+const gfx::Color kRed = gfx::Color::rgb(0xff6981);
 const gfx::Color kDark = gfx::Color::rgb(0x111111);
 
 std::string clock_text(double seconds)
@@ -820,17 +820,22 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
     gfx::DrawList &list = canvas.list;
     list.push_opacity(a);
 
-    // Scrim: the lower part of the picture darkens toward the bottom edge.
-    const float scrim_top = 420.0f - rise;
-    list.gradient_rect({0.0f, scrim_top, gfx::kVirtualWidth, gfx::kVirtualHeight - scrim_top}, 0.0f,
-                       gfx::Color::rgb(0x000000, 0.0f), gfx::Color::rgb(0x000000, 0.92f));
+    const float top = 262.f-rise;
+    const auto shade = gfx::Color::rgb(0x080811);
+    list.gradient_rect({0,top,1920,360},0,shade.with_alpha(0),shade.with_alpha(.76f));
+    list.gradient_rect({0,top+360,1920,1080-top-360},0,shade.with_alpha(.76f),shade.with_alpha(.97f));
+    if (!previewing())
+    {
+        list.rounded_rect({kLeft,487-rise,7,23},3,kRed);
+        ui::text(list,fonts.semibold,live_ ? "LIVE" : "NOW PLAYING",kLeft+22,507-rise,22,kRed);
+    }
 
     // Title, large and light, and the channel line under it.
     const float width = kRight - kLeft;
     if (!previewing() && fonts.regular.font != nullptr)
     {
-        ui::text(list, fonts.semibold, fonts.semibold.font->fit(title_, 48.0f, width), kLeft,
-                 kTitleY - rise, 48.0f, kInk);
+        ui::text(list, fonts.display, fonts.display.font->fit(title_, 51.0f, width), kLeft,
+                 kTitleY - rise, 51.0f, kInk);
         if (!subtitle_.empty())
         {
             // The channel's picture before its name.
@@ -842,8 +847,8 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
                 x += 54.0f;
             }
             ui::text(list, fonts.regular,
-                     fonts.regular.font->fit(subtitle_, 30.0f, width - (x - kLeft)), x,
-                     kSubtitleY - rise, 30.0f, kInk);
+                     fonts.regular.font->fit(subtitle_, 27.0f, width - (x - kLeft)), x,
+                     kSubtitleY - rise, 27.0f, gfx::Color::rgb(0xdad7e7));
         }
     }
 
@@ -861,26 +866,27 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
         ui::text(list, fonts.regular, clock_, kRight, kTopRowY + 28.0f - rise, 28.0f, kInk,
                  gfx::Align::right);
 
-    // The rows of buttons: plain white icons; the focused one sits on a grey
-    // circle with its name in a pill beside the row.
+    // The transport and actions share a focus treatment but use different sizes.
     std::string tip;
     float tip_x = 0.0f;
     float tip_y = 0.0f;
     const auto draw_row =
         [&](const std::vector<Button> &row, float cy, Zone zone, float pitch = kButtonPitch)
     {
-        float cx = kLeft + 24.0f;
+        const bool primary = zone == Zone::top;
+        const float side = std::min(pitch-8.f,primary ? 80.f : 66.f);
+        const float radius = primary ? 25.f : 20.f;
+        float cx = kLeft+40.f;
         for (const Button button : row)
         {
             const bool focused = zone_ == zone && button == focus_ && !lifted_;
-            if (focused)
-                list.ring(cx,cy,kButtonRadius+6,3,kRed);
-            else
-                list.circle(cx,cy,kButtonRadius-3, gfx::Color::rgb(0x181a20,0.84f));
+            const gfx::Rect key{cx-side*.5f,cy-side*.5f,side,side};
+            if (!focused)
+                list.rounded_rect(key,radius,gfx::Color::rgb(0xffffff,primary?.14f:.085f));
             if (focused)
             {
-                list.circle(cx, cy, kButtonRadius,
-                            gfx::Color::rgb(0xffffff, panel_ == Panel::none ? 1.0f : 0.7f));
+                list.rounded_rect(key.inset(-5),radius+5,kRed.with_alpha(.26f));
+                list.gradient_rect_h(key,radius,gfx::Color::rgb(0xffbbc5),kRed);
                 if (panel_ == Panel::none && options_.tooltips)
                 {
                     tip = tooltip(button);
@@ -892,7 +898,7 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
             const gfx::Color ink = focused ? gfx::Color::rgb(0x101010) :
                 (button == Button::skip || lit(button) ? kRed : kInk);
             if (focused && lit(button))
-                list.circle(cx, cy + kButtonRadius - 5.0f, 3.5f, kRed);
+                list.circle(cx, cy + side*.42f, 3.f, ink);
             draw_icon(list, fonts, button, cx, cy, ink);
             cx += pitch;
         }
@@ -901,7 +907,7 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
 
     // Seek bar: buffered, played, then the segments over both.
     const bool seek_focus = zone_ == Zone::seek;
-    const float track_h = seek_focus ? 12.0f : 7.0f;
+    const float track_h = seek_focus ? 13.0f : 9.0f;
     const gfx::Rect track{kLeft, kTrackY - rise - track_h * 0.5f, width, track_h};
     const double shown_position = seek_hold_ > 0.0f ? seek_target_ : position_;
     const float played = duration_ > 0.0
@@ -913,7 +919,9 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
     if (loaded > played)
         list.rounded_rect({track.x, track.y, track.w * loaded, track.h}, 0.0f,
                           gfx::Color::rgb(0xffffff, 0.4f));
-    list.rounded_rect({track.x, track.y, std::max(track.w * played, 2.0f), track.h}, track_h * 0.5f, kRed);
+    if (played > 0)
+        list.gradient_rect_h({track.x,track.y,std::max(track.w*played,2.f),track.h},
+                             track_h*.5f,gfx::Color::rgb(0xff4667),gfx::Color::rgb(0xff9aa9));
     if (duration_ > 0.0)
     {
         for (const ui::MediaRange &range : ranges_)
@@ -928,7 +936,7 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
                 list.rounded_rect({x0, track.y, x1 - x0, track.h}, 0.0f, range.color);
         }
     }
-    if (duration_ > 0.0 && chapters_.size() > 1)
+    if (duration_ > 0.0 && !chapters_.empty())
     {
         // Chapter marks: a gap in the bar where each chapter starts.
         for (std::size_t i = 1; i < chapters_.size(); ++i)
@@ -936,35 +944,39 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
             const float x =
                 track.x + track.w * std::clamp(static_cast<float>(chapters_[i].start_s / duration_),
                                                0.0f, 1.0f);
-            list.rounded_rect({x - 2.0f, track.y - 1.0f, 4.0f, track.h + 2.0f}, 0.0f,
-                              gfx::Color::rgb(0x000000, 0.85f));
+            if (x <= track.x+5 || x >= track.x+track.w-5) continue;
+            list.rounded_rect({x-4,track.y-2,8,track.h+4},2,shade);
+            list.rounded_rect({x-1,track.y-4,2,track.h+8},1,kInk.with_alpha(.82f));
         }
         // While seeking, the chapter under the target above the thumb.
         int at = -1;
         for (std::size_t i = 0; i < chapters_.size(); ++i)
             if (chapters_[i].start_s <= shown_position + 0.25)
                 at = static_cast<int>(i);
-        if (at >= 0 && seek_focus && (!previewing() || preview_texture_) && fonts.regular.font != nullptr)
+        if (at >= 0 && fonts.semibold.font)
         {
-            const std::string name = fonts.regular.font->fit(
-                chapters_[static_cast<std::size_t>(at)].title, 26.0f, 660.0f);
-            const float x = std::clamp(track.x + track.w * played, track.x + 335.0f,
-                                       track.x + track.w - 335.0f);
-            ui::text(list, fonts.regular, name, x, track.y - 22.0f, 26.0f,
-                     gfx::Color::rgb(0xdddddd), gfx::Align::center);
+            const auto &chapter = chapters_[static_cast<std::size_t>(at)];
+            const auto label = std::to_string(at+1)+" / "+std::to_string(chapters_.size())+"    "+
+                fonts.semibold.font->fit(chapter.title,23,485);
+            if (!previewing())
+                ui::text(list,fonts.semibold,label,kRight,507-rise,23,kInk,gfx::Align::right);
+            else
+                ui::text(list,fonts.semibold,label,track.cx(),track.y-12,23,kInk,gfx::Align::center);
         }
     }
+    if (!seek_focus && !previewing() && duration_>0)
+        list.circle(track.x+track.w*played,track.cy(),7,kInk);
     if (seek_focus || previewing())
     {
         const float x = track.x + track.w * played;
-        list.circle(x, track.cy(), 21.0f, gfx::Color::rgb(0xff203d, 0.28f));
+        list.circle(x, track.cy(), 21.0f, gfx::Color::rgb(0xff6981, 0.28f));
         list.circle(x, track.cy(), 13.0f, kRed);
         list.circle(x, track.cy(), 6.0f, kInk);
         if (preview_texture_ == 0 && previewing() && fonts.semibold.font)
         {
             const std::string label = clock_text(seek_target_);
             const float w = fonts.semibold.measure(label, 32) + 52;
-            const gfx::Rect box{std::clamp(x-w/2, track.x, track.x+track.w-w), track.y-94, w, 60};
+            const gfx::Rect box{std::clamp(x-w/2, track.x, track.x+track.w-w), track.y-119, w, 60};
             list.rounded_rect(box, 26, gfx::Color::rgb(0xffffff));
             ui::text(list, fonts.semibold, label, box.cx(), box.cy()+11, 32,
                      gfx::Color::rgb(0x101010), gfx::Align::center);
@@ -1009,15 +1021,15 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
                     std::max(times, fonts.regular.measure("Remaining: " + clock_text(left), 30.0f));
         }
         const float last = kRight - times - 40.0f - kButtonRadius; // the last centre
-        const float first = kLeft + 24.0f;
+        const float first = kLeft + 40.0f;
         float pitch = kButtonPitch;
         if (row.size() > 1 && first + pitch * static_cast<float>(row.size() - 1) > last)
             pitch = std::max(64.0f, (last - first) / static_cast<float>(row.size() - 1));
         draw_row(row, kBottomRowY - rise, Zone::bottom, pitch);
     }
     if (options_.remaining)
-        ui::text(list, fonts.regular, "Remaining: " + clock_text(left), kRight,
-                 kBottomRowY - 8.0f - rise, 30.0f, kInk, gfx::Align::right);
+        ui::text(list, fonts.regular, clock_text(left)+" remaining", kRight,
+                 kBottomRowY - 9.0f - rise, 23.0f, gfx::Color::rgb(0xc3bed1), gfx::Align::right);
     ui::text(list, fonts.regular,
              live_ ? "LIVE  " + clock_text(shown_position)
                    : clock_text(shown_position) + " / " + clock_text(duration_),
@@ -1028,7 +1040,7 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
         const float w = fonts.regular.measure(tip, 26.0f) + 40.0f;
         const float x = std::clamp(tip_x - w * 0.5f, 16.0f, gfx::kVirtualWidth - w - 16.0f);
         const gfx::Rect pill{x, tip_y - 24.0f, w, 48.0f};
-        list.rounded_rect(pill, 24.0f, gfx::Color::rgb(0x424242, 0.95f));
+        list.rounded_rect(pill, 24.0f, gfx::Color::rgb(0x292635,.96f));
         ui::text(list, fonts.regular, tip, pill.cx(), pill.cy() + 9.0f, 26.0f, kInk,
                  gfx::Align::center);
     }
@@ -1041,25 +1053,24 @@ void PlayerChrome::draw_panel(ui::Canvas &canvas, const ui::Fonts &fonts) const
     if (panel_open_ < 0.01f)
         return;
     gfx::DrawList &list = canvas.list;
-    // SmartTube's settings panel: a header band with the title, then the
-    // choices with radio circles (red for the current one). The description
-    // reads as text: tighter lines, Up and Down scroll it.
     const bool reading = panel_ == Panel::info || panel_ == Panel::comments;
-    constexpr float kWidth = 720.0f;
-    constexpr float kHeader = 170.0f;
-    const float row_height = reading ? 38.0f : 96.0f;
-    const float top = kHeader + (reading ? 34.0f : 0.0f);
-    const float x = gfx::kVirtualWidth - kWidth * panel_open_;
-    list.push_opacity(std::min(1.0f, panel_open_ * 1.4f));
-    list.rounded_rect({x, 0.0f, kWidth, gfx::kVirtualHeight}, 0.0f,
-                      gfx::Color::rgb(0x1d1d1d, 0.98f));
-    list.rounded_rect({x, 0.0f, kWidth, kHeader}, 0.0f, gfx::Color::rgb(0x262626));
-    if (fonts.semibold.font != nullptr)
-        ui::text(list, fonts.semibold,
-                 fonts.semibold.font->fit(panel_title_, 38.0f, kWidth - 112.0f), x + 56.0f, 100.0f,
-                 38.0f, kInk);
+    constexpr float kWidth = 760.f;
+    const float row_height = reading ? 40.f : 87.f;
+    const float top = 215.f;
+    const float x = gfx::kVirtualWidth - (kWidth+40.f)*panel_open_;
+    const auto coral = gfx::Color::rgb(0xff8395);
+    list.push_opacity(std::min(1.f,panel_open_*1.4f));
+    list.rounded_rect({x,40,kWidth,1000},34,gfx::Color::rgb(0x191824,.985f));
+    ui::text(list,fonts.semibold,"PLAYBACK",x+56,103,22,coral);
+    if (fonts.semibold.font)
+        ui::text(list,fonts.semibold,fonts.semibold.font->fit(panel_title_,36,kWidth-112),
+                 x+56,158,36,kInk);
+    list.rounded_rect({x+56,185,kWidth-112,2},1,kInk.with_alpha(.11f));
     const int count = static_cast<int>(panel_options_.size());
-    const int visible = static_cast<int>((gfx::kVirtualHeight - top - 24.0f) / row_height);
+    const int visible = static_cast<int>((1015.f-top)/row_height);
+    if (!reading && count>visible)
+        ui::text(list,fonts.regular,std::to_string(panel_focus_+1)+" / "+std::to_string(count),
+                 x+kWidth-56,103,22,kMuted,gfx::Align::right);
     int first = reading ? panel_focus_ : std::max(0, panel_focus_ - visible / 2);
     first = std::min(first, std::max(0, count - visible));
     for (int i = first; i < count && i < first + visible; ++i)
@@ -1073,20 +1084,20 @@ void PlayerChrome::draw_panel(ui::Canvas &canvas, const ui::Fonts &fonts) const
             continue;
         }
         const bool focused = i == panel_focus_;
-        const gfx::Rect row{x, y, kWidth, row_height};
+        const gfx::Rect row{x+22, y, kWidth-44, row_height-8};
         if (focused)
-            list.rounded_rect(row, 0.0f, gfx::Color::rgb(0xffffff, 0.12f));
+            list.gradient_rect_h(row,18,gfx::Color::rgb(0x663149),gfx::Color::rgb(0x36253e));
         const float radio_x = x + 80.0f;
         if (i == panel_selected_)
         {
-            list.ring(radio_x, row.cy(), 18.0f, 3.0f, kRed);
-            list.circle(radio_x, row.cy(), 10.0f, kRed);
+            list.ring(radio_x, row.cy(), 15.0f, 3.0f, coral);
+            list.circle(radio_x, row.cy(), 8.0f, coral);
         }
         else
-            list.ring(radio_x, row.cy(), 18.0f, 3.0f, gfx::Color::rgb(0xd0d0d0));
+            list.ring(radio_x, row.cy(), 15.0f, 3.0f, gfx::Color::rgb(0xd0d0d0));
         if (fonts.regular.font != nullptr)
-            ui::text(list, fonts.regular, fonts.regular.font->fit(text, 28.0f, kWidth - 180.0f),
-                     x + 144.0f, row.cy() + 10.0f, 28.0f, kInk);
+            ui::text(list, fonts.regular, fonts.regular.font->fit(text, 28.0f, kWidth - 178.0f),
+                     x + 122.0f, row.cy() + 10.0f, 28.0f, kInk);
     }
     list.pop_opacity();
 }

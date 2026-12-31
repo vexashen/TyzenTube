@@ -279,13 +279,14 @@ void GridView::update(float dt)
     // effect: the focus and the scroll glide to where they now belong.
     retarget(style.reduced_motion);
     highlight_.update(dt, style);
-    scroll_.update(dt, std::max(style.omega(), 14.0f));
+    scroll_.update(dt, std::max(style.omega(), 21.0f));
     glow_.update(dt, 8.0f);
     active_amount_.target = active_ ? 1.0f : 0.0f;
-    active_amount_.update(dt, 18.0f);
+    if (style.reduced_motion) active_amount_.snap(active_amount_.target);
+    else active_amount_.update(dt, 26.0f);
     press_.update(dt, 10.0f);
     refusal_.update(dt, 9.0f);
-    const float ease = 1.0f - std::exp(-(style.reduced_motion ? 40.0f : 14.0f) * dt);
+    const float ease = style.reduced_motion ? 1.f : 1.f - std::exp(-21.f * dt);
     for (std::size_t i = 0; i < items_.size() && i < checks_.size(); ++i)
     {
         const float target = items_[i].selected ? 1.0f : 0.0f;

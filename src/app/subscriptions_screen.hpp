@@ -52,11 +52,11 @@ class SubscriptionsScreen final : public Screen
     void enter() override;
     const yt::FeedItem *focused_item() const override
     {
-        return subs_.focused_item();
+        return context_.service.signed_in() ? subs_.focused_item() : nullptr;
     }
     bool glow_hero() const override
     {
-        return true;
+        return context_.service.signed_in();
     }
     void update(const InputFrame &input, float dt, ui::Feedback &feedback) override;
     void draw(const Context &context, Frame &frame) const override;

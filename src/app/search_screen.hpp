@@ -53,6 +53,7 @@ class SearchScreen final : public Screen
     std::span<const TourStep> tour() const override;
     bool wants_rail_focus() const override;
     bool uses_back() const override;
+    bool typing() const { return spot_ == Spot::keyboard || spot_ == Spot::suggestions; }
 
     std::string current_text() const { return field_.text(); }
     void pinned_search(const std::string &text){ field_.set_text(text); run_search(); }

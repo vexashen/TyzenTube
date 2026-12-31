@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "app/app.hpp"
+#include "app/home_screen.hpp"
 
 #include "yt/qr.hpp"
 
@@ -375,7 +376,8 @@ void App::show(std::size_t index)
     }
     if (index < kTabCount)
         last_tab_ = index;
-    tab_enter_ = !settings_.reduced_motion && index != current_ && index < kTabCount && current_ < kTabCount ? .145f : 0.f;
+    tab_enter_ = !settings_.reduced_motion && index != current_ && (index < kTabCount || index == kChannelScreen || index == kBrowseScreen) &&
+                 (current_ < kTabCount || current_ == kChannelScreen || current_ == kBrowseScreen) ? .18f : 0.f;
     current_ = index;
     screens_[current_]->enter();
 }
@@ -2244,6 +2246,7 @@ const InputFrame &App::gate_input(const InputFrame &input, float dt)
 
 void App::update(const InputFrame &raw_input, float dt)
 {
+    static_cast<HomeScreen&>(*screens_[kHomeScreen]).full_home(current_==kHomeScreen);
     tab_enter_ = std::max(0.f, tab_enter_ - dt);
     feedback_.clear();
     gfx::set_screen_size(static_cast<float>(settings_.screen_size) / 100.0f);
@@ -2651,7 +2654,7 @@ void App::update(const InputFrame &raw_input, float dt)
     glow_shown_ = glow_layout(settings_) && current_ != kPlayerScreen &&
                   current_ != kSettingsScreen && current_ != kLoginScreen && thumbs_ != nullptr;
     if (glow_shown_)
-        glow_.update(screens_[current_]->focused_item(), *thumbs_, dt, settings_.reduced_motion);
+        glow_.update(current_==kHomeScreen ? static_cast<HomeScreen&>(*screens_[kHomeScreen]).hero_item() : screens_[current_]->focused_item(), *thumbs_, dt, settings_.reduced_motion);
     else
         glow_.clear();
     // Keep a short recovery window instead of ramping back to three
@@ -2672,8 +2675,14 @@ void App::update(const InputFrame &raw_input, float dt)
         rail_settle_ = -1.0f;
     }
 
+    const bool typing = current_ == kSearchScreen && !rail_focused_ &&
+        static_cast<SearchScreen&>(*screens_[kSearchScreen]).typing();
+    const float target_fold = typing ? 1.f : 0.f;
+    const float step = std::clamp(dt / .19f,0.f,1.f);
+    search_fold_ = settings_.reduced_motion ? target_fold :
+        search_fold_ + std::clamp(target_fold-search_fold_,-step,step);
     rail_.set_focused(rail_focused_);
-    rail_.set_expanded(rail_focused_ || rail_pinned_ || rail_keep_expanded);
+    rail_.set_expanded(!typing && (rail_focused_ || rail_pinned_ || rail_keep_expanded));
     rail_.set_current(rail_position(current_ < kTabCount ? current_ : previous_tab()), false);
     rail_.update(dt);
     // Collapsed, the rail is bare icons; its panel comes with the labels.
@@ -2783,6 +2792,8 @@ void App::update(const InputFrame &raw_input, float dt)
     if (ask.go_to && ask.screen_index >= 0 &&
         static_cast<std::size_t>(ask.screen_index) < kTabCount)
         show(static_cast<std::size_t>(ask.screen_index));
+    if (current_==kSearchScreen && !ask.home_search.empty())
+        static_cast<SearchScreen&>(*screens_[kSearchScreen]).pinned_search(ask.home_search);
     if (ask.start_login)
     {
         service_.request_sign_in();
@@ -3026,11 +3037,13 @@ void App::draw_sidebar(ui::Canvas &canvas)
             {0.0f, 0.0f, mix(104.0f, 540.0f), gfx::kVirtualHeight}, 0.0f,
             palette(settings_.color_scheme).sidebar.with_alpha(std::min(1.0f, open * 1.5f)));
 
+    // A small TV-safe inset for the controls only. Keep the panel flush.
+    list.push_transform(1.f,0.f,0.f,12.f,0.f);
     // The search orb (entry 0) and the account's picture.
     const int focus = rail_focused_ ? rail_.focus() : -1;
-    const float orb_y = mix(92.0f, 112.0f);
-    const float orb_r = mix(25.0f, 46.0f);
-    const float search_x = mix(52.0f, 160.0f);
+    const float orb_y = mix(92.0f, 102.0f);
+    const float orb_r = mix(25.0f, 40.0f);
+    const float search_x = mix(52.0f, 137.0f);
     list.circle(search_x, orb_y, orb_r, gfx::Color::rgb(0xeb405e));
     if (focus == 0 && !avatar_focus_)
         list.ring(search_x, orb_y, orb_r + 7.0f, 4.0f, white);
@@ -3072,8 +3085,8 @@ void App::draw_sidebar(ui::Canvas &canvas)
     const auto &entries = rail_.entries();
     const int current = rail_.current();
 
-    const float top = mix(210.0f, 260.0f);
-    const float pitch = mix(72.0f, 76.0f);
+    const float top = mix(191.0f, 222.0f);
+    const float pitch = mix(72.0f, 78.0f);
     // More entries than fit: the list scrolls to keep the focus (or the
     // current section) in view, as SmartTube's does.
     const int rows = static_cast<int>(entries.size()) - 1;
@@ -3090,12 +3103,12 @@ void App::draw_sidebar(ui::Canvas &canvas)
         const bool active = index == focus;
         const gfx::Color ink = active ? gfx::Color::rgb(0x101010) : (lit || chosen ? white : grey);
         const float icon = chosen && open > 0.5f ? 44.0f : 38.0f;
-        const float icon_x = mix(52.0f, 102.0f);
+        const float icon_x = mix(52.0f, 91.0f);
         if (active || chosen)
-            list.rounded_rect({mix(20.0f, 48.0f), y - 32.0f, mix(64.0f,444.0f),64.0f},
-                              32.0f, active ? white : gfx::Color::rgb(0x353535));
+            list.rounded_rect({mix(20.0f, 36.0f), y - 32.0f, mix(64.0f,444.0f),64.0f},
+                              mix(32.f,20.f), active ? white : gfx::Color::rgb(0x393346));
         if (chosen && !active)
-            list.rounded_rect({mix(6.f,32.f), y-14.f, 5.f,28.f},2.5f,gfx::Color::rgb(0xff365d));
+            list.rounded_rect({mix(6.f,21.f), y-14.f, 5.f,28.f},2.5f,gfx::Color::rgb(0xff365d));
         if (rail_.icon)
             rail_.icon(canvas, {icon_x - icon * 0.5f, y - icon * 0.5f, icon, icon}, entries[i],
                        index, lit ? 1.0f : 0.0f, ink);
@@ -3108,6 +3121,7 @@ void App::draw_sidebar(ui::Canvas &canvas)
             list.pop_opacity();
         }
     }
+    list.pop_transform();
 }
 
 void App::draw_chrome(Frame &frame)
@@ -3118,7 +3132,21 @@ void App::draw_chrome(Frame &frame)
         // SmartTube's layout: the sections on the left (a grey panel with
         // the search orb and the account on top while it is open, bare icons
         // while the content has the focus), the clock and the badge top right.
-        draw_sidebar(overlay);
+        // Fold toward the search field. Clip the rail during the transition so
+        // even the first frame of the keyboard has a clear lower edge.
+        const bool keyboard = current_ == kSearchScreen &&
+            static_cast<SearchScreen&>(*screens_[kSearchScreen]).typing();
+        const float u = search_fold_*search_fold_*(3.f-2.f*search_fold_);
+        if (u < .999f)
+        {
+            if (keyboard) frame.overlay.push_clip({0,0,1920,575});
+            frame.overlay.push_opacity(1.f-u);
+            frame.overlay.push_transform(1.f-.26f*u,64,100,64*u,0);
+            draw_sidebar(overlay);
+            frame.overlay.pop_transform();
+            frame.overlay.pop_opacity();
+            if (keyboard) frame.overlay.pop_clip();
+        }
 
         int hour = 0;
         int minute = 0;
@@ -3243,20 +3271,23 @@ void App::draw_queue()
     auto &list=frame_.overlay;
     const auto white=gfx::Color::rgb(0xffffff), muted=gfx::Color::rgb(0xbbbfcc);
     list.rounded_rect({0,0,1920,1080},0,gfx::Color::rgb(0,.66f));
-    list.rounded_rect({350,122,1220,836},32,gfx::Color::rgb(0x11131b));
+    const auto coral = gfx::Color::rgb(0xff8395);
+    list.rounded_rect({350,122,1220,836},32,gfx::Color::rgb(0x191824));
     ui::text(list,fonts_.display,"Watch queue",414,214,48,white);
     const int count=static_cast<int>(play_queue_.size());
-    ui::text(list,fonts_.semibold,std::to_string(count)+" / 50",1390,209,24,muted);
-    if(!count) ui::text(list,fonts_.regular,"Use Add to queue on a video, or press Square in the mini-player.",416,394,28,muted);
     const int start=std::clamp(queue_focus_-3,0,std::max(0,count-7));
+    ui::text(list,fonts_.semibold,std::to_string(count)+" / 50",1506,208,25,coral,gfx::Align::right);
+    if(!count) ui::text(list,fonts_.regular,"Choose Add to queue on a video to play it next.",416,394,28,muted);
     for(int i=start;i<std::min(count,start+7);++i)
     {
         const float y=264+81*(i-start);
         const bool selected=i==queue_focus_;
-        if(selected) list.rounded_rect({394,y,1132,74},16,white);
-        ui::text(list,fonts_.semibold,std::to_string(i+1),424,y+47,24,selected?gfx::Color::rgb(0xbf1235):muted);
-        ui::text(list,fonts_.semibold,fonts_.semibold.font->fit(play_queue_[i].title,28,990),492,y+48,28,selected?gfx::Color::rgb(0x11131b):white);
+        if(selected)
+            list.gradient_rect_h({394,y,1132,74},18,gfx::Color::rgb(0x663149),gfx::Color::rgb(0x36253e));
+        ui::text(list,fonts_.semibold,(i<9?"0":"")+std::to_string(i+1),424,y+46,24,selected?coral:muted);
+        ui::text(list,fonts_.semibold,fonts_.semibold.font->fit(play_queue_[i].title,28,990),492,y+47,28,white);
     }
+    list.rounded_rect({414,849,1092,2},1,white.with_alpha(.1f));
     ui::text(list,fonts_.regular,"Confirm   Play now       L1 / R1   Move       Square   Remove       R3   Close",416,900,25,muted);
 }
 
@@ -3266,14 +3297,15 @@ void App::draw_screen()
     // covering it.
     const float shift = current_ < kTabCount ? rail_.expansion() * (540.0f - 104.0f) : 0.0f;
     if (glow_shown_)
-        glow_.draw_backdrop(frame_.scene, settings_.color_scheme);
+        glow_.draw_backdrop(frame_.scene, settings_.color_scheme,current_==kHomeScreen);
     if (shift > 0.5f)
         frame_.scene.push_transform(1.0f, 0.0f, 0.0f, shift, 0.0f);
     if (tab_enter_ > 0.f)
     {
-        const float u = tab_enter_ / .145f;
-        frame_.scene.push_transform(1.f,0.f,0.f,0.f,16.f*u*u);
-        frame_.scene.push_opacity(1.f-.26f*u*u);
+        const float remaining = tab_enter_ / .18f;
+        const float u = remaining * remaining * (3.f - 2.f * remaining);
+        frame_.scene.push_transform(1.f,0.f,0.f,0.f,12.f*u);
+        frame_.scene.push_opacity(1.f-.20f*u);
     }
     if (glow_shown_ && screens_[current_]->glow_hero())
         glow_.draw_hero(frame_.scene, fonts_, current_ == kHomeScreen && !rail_focused_,

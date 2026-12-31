@@ -35,10 +35,16 @@ class HomeScreen final : public Screen
     // the rail.
     bool wants_rail_focus() const override
     {
-        return use_rows_ ? rows_.wants_rail_focus() : feed_.wants_rail_focus();
+        return leave_ || (use_rows_ ? rows_.wants_rail_focus() : feed_.wants_rail_focus());
     }
     void enter() override;
     const yt::FeedItem *focused_item() const override
+    {
+        return quick_ ? nullptr : hero_item();
+    }
+    bool uses_back() const override { return quick_; }
+    void full_home(bool enabled) { full_=enabled; if (!enabled) quick_=false; }
+    const yt::FeedItem *hero_item() const
     {
         return use_rows_ ? rows_.focused_item() : feed_.focused_item();
     }
@@ -51,6 +57,11 @@ class HomeScreen final : public Screen
     std::span<const TourStep> tour() const override;
 
   private:
+    struct Link { std::string label; int row=-1, tab=-1; std::string query{}; };
+    std::vector<Link> links_;
+    bool quick_=false, leave_=false, full_=true;
+    int pick_=0;
+    float last_top_=-1;
     void refresh_from_service();
     float refresh_wait_ = 0.0f; // seconds until the rows may be rebuilt again
     float settle_s_ = 0.0f;     // seconds the rows have waited for a burst of feeds

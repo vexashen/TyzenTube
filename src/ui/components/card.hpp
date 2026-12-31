@@ -12,6 +12,7 @@
 
 #include "ui/components/component.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -37,6 +38,14 @@ struct CardItem
     bool disabled = false;         // dimmed; containers refuse confirm on it
     int tag = 0;                   // yours
     bool channel_portrait = false;
+    float reveal = 1.f;
+    void update_art(std::uint32_t next,float dt,bool reduced)
+    {
+        // Only fade the first arrival. Cached replacements stay visible.
+        if (!texture) reveal = 0.f;
+        texture = next;
+        reveal = reduced ? 1.f : std::clamp(reveal + dt/.145f,0.f,1.f);
+    }
     bool verbatim = false;         // title and subtitle are content, never translated
 };
 

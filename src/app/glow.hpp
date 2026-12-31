@@ -9,6 +9,7 @@
 // the words under them. The SmartTube layout stays the default.
 
 #pragma once
+#include <array>
 
 #include "app/thumbs.hpp"
 #include "core/settings.hpp"
@@ -45,7 +46,7 @@ class GlowBackdrop
     void update(const yt::FeedItem *focused, ThumbCache &thumbs, float dt, bool reduced);
     // The page, the picture and its fades (under everything, still while the
     // sidebar pushes the page aside).
-    void draw_backdrop(gfx::DrawList &list,int scheme) const;
+    void draw_backdrop(gfx::DrawList &list,int scheme,bool home=false) const;
     // The focused card's label, title and channel line (moves with the page).
     void draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool home, bool swap, float hold) const;
     void clear();
@@ -55,6 +56,7 @@ class GlowBackdrop
     {
         std::string video_id, large_url, small_url;
         unsigned tint = 0;
+        std::array<unsigned,6> wash{};
         std::uint32_t texture = 0;
         float alpha = 0.0f;
     };

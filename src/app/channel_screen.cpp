@@ -5,6 +5,7 @@
 #include "app/channel_screen.hpp"
 
 #include "app/screens.hpp"
+#include "app/loading.hpp"
 #include "app/theme.hpp"
 #include "app/thumbs.hpp"
 #include "yt/service.hpp"
@@ -16,7 +17,7 @@ namespace hui::app
 
 ChannelScreen::ChannelScreen(Context &context) : context_(context)
 {
-    rows_.set_bounds({kContentX, 250.0f, kContentW, 800.0f});
+    rows_.set_bounds({kContentX, 330.0f, kContentW, 720.0f});
 }
 
 void ChannelScreen::enter()
@@ -67,32 +68,44 @@ void ChannelScreen::draw(const Context &context, Frame &frame) const
     const yt::ChannelView view = context.service.channel_view();
     // The header: SmartTube's channel picture, name and subscriber count.
     const float x = kContentX;
-    const gfx::Rect cover{x-26,32,kContentW+52,194};
+    const gfx::Rect cover{0,-24,1920,336};
     const auto &url=view.channel.banner_url;
     const auto art=url.empty()?0u:context.thumbs.texture(url);
     const auto base=gfx::Color::rgb(context.settings.color_scheme==4 ? 0 : 0x101624);
-    list.gradient_rect_h(cover,22,base,gfx::Color::rgb(context.settings.color_scheme==5?0x224374:0x52253c));
+    list.gradient_rect_h(cover,0,base,gfx::Color::rgb(context.settings.color_scheme==5?0x224374:0x52253c));
     if(art)
     {
         const float aspect=context.thumbs.aspect(url), ratio=cover.w/cover.h;
         if(aspect>0)
         {
             const float u=std::min(1.f,ratio/aspect),v=std::min(1.f,aspect/ratio);
-            list.image(art,cover,{(1-u)/2,(1-v)/2,u,v},gfx::Color::rgb(0xffffff),22);
-            list.gradient_rect_h(cover,22,base,base.with_alpha(.16f));
+            list.image(art,cover,{(1-u)/2,(1-v)/2,u,v},gfx::Color::rgb(0xffffff),0);
+            list.gradient_rect_h(cover,0,base,base.with_alpha(.16f));
         }
     }
+    list.gradient_rect({0,160,1920,152},0,base.with_alpha(0),base);
+    ui::text(list,context.fonts.semibold,"CHANNEL",x,246,21,gfx::Color::rgb(0xff9aa9));
     const float avatar = 120.0f;
     const std::uint32_t texture = view.channel.thumbnail_url.empty()
                                       ? 0u
                                       : context.thumbs.texture(view.channel.thumbnail_url);
-    if (texture != 0)
-        list.image(texture, {x, 70.0f, avatar, avatar}, gfx::kFullUv, gfx::Color::rgb(0xffffff),
-                   avatar * 0.5f);
-    else
-        list.circle(x + avatar * 0.5f, 70.0f + avatar * 0.5f, avatar * 0.5f,
-                    gfx::Color::rgb(0x3a3a3a));
     const std::string name = view.channel.name.empty() ? std::string("Channel") : view.channel.name;
+    const auto center = x + avatar*.5f;
+    if (texture != 0)
+        list.image(texture, {x,70,avatar,avatar},gfx::kFullUv,gfx::Color::rgb(0xffffff),avatar*.5f);
+    else
+    {
+        list.circle(center,130,avatar*.5f,gfx::Color::rgb(0x67304b));
+        const auto end = name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        if (end != 0)
+            ui::text(list,context.fonts.display,name.substr(0,1),center,148,52,
+                     gfx::Color::rgb(0xffd5dd),gfx::Align::center);
+        else
+        {
+            list.circle(center,114,15,gfx::Color::rgb(0xffd5dd));
+            list.rounded_rect({center-28,137,56,22},11,gfx::Color::rgb(0xffd5dd));
+        }
+    }
     if (context.fonts.semibold.font != nullptr)
         ui::text(list, context.fonts.semibold,
                  context.fonts.semibold.font->fit(name, 50.0f, kContentW - avatar - 420.0f),
@@ -104,11 +117,16 @@ void ChannelScreen::draw(const Context &context, Frame &frame) const
     const yt::FeedBrief brief = context.service.feed_brief(yt::FeedKind::channel);
     if (brief.empty)
     {
+        if(view.state==yt::Load::loading || view.state==yt::Load::idle)
+        {
+            loading_cards(canvas,{kContentX,330,kContentW,720},context.settings.reduced_motion);
+            return;
+        }
         const bool failed = view.state == yt::Load::failed;
         ui::text(list, context.fonts.regular,
                  failed ? (view.error.empty() ? std::string("This channel didn't load")
                                               : "This channel didn't load: " + view.error)
-                        : std::string("Loading..."),
+                        : std::string("No public videos to show yet"),
                  kContentX + kContentW * 0.5f, 480.0f, 30.0f, gfx::Color::rgb(0xaaaaaa),
                  gfx::Align::center);
         return;

@@ -127,6 +127,9 @@ void LoginScreen::draw(const Context &context, Frame &frame) const
     ui::Canvas canvas{frame.scene, context.fonts, frame.glass_texture, clock_};
     const yt::LoginView view = context.service.login();
 
+    const auto coral = gfx::Color::rgb(0xff7588);
+    canvas.list.gradient_rect_h({0,0,1920,1080},0,gfx::Color::rgb(0x271827),gfx::Color::rgb(0x0b0c16));
+    canvas.list.rounded_rect({192,232,616,616},48,gfx::Color::rgb(0xffffff,.055f));
     // The white plate carries the QR (or a hint while it is built).
     const gfx::Rect panel{kPanelX, kPanelY, kPanelSize, kPanelSize};
     canvas.list.rounded_rect(panel, 24.0f, gfx::Color::rgb(0xffffff));
@@ -148,38 +151,31 @@ void LoginScreen::draw(const Context &context, Frame &frame) const
     }
 
     // The right column: instruction, the code, the URL and the flow state.
-    ui::text(canvas.list, context.fonts.display, "Sign in", kColumnX, 300.0f, 48.0f, kInk);
-    float y = ui::paragraph(canvas.list, context.fonts.regular,
-                            "Scan the code with your phone's camera: the sign-in page opens with "
-                            "this code already filled in. Just pick your account and allow. "
-                            "Or open the address below and type it:",
-                            kColumnX, 360.0f, 24.0f, 800.0f, 34.0f, kInk);
-    y += 40.0f;
-
-    const std::string code = view.user_code.empty() ? std::string("----") : view.user_code;
-    ui::text(canvas.list, context.fonts.mono, code, kColumnX, y, 64.0f, gfx::Color::rgb(0xffffff),
-             gfx::Align::left, 6.0f);
-    y += 44.0f;
-
-    const std::string url =
-        view.verification_url.empty() ? std::string("google.com/device") : view.verification_url;
-    ui::text(canvas.list, context.fonts.regular, url, kColumnX, y, 22.0f, kMuted);
-    y += 46.0f;
-
+    ui::text(canvas.list,context.fonts.semibold,"ACCOUNT LINKING",kColumnX,288,23,coral);
+    ui::text(canvas.list,context.fonts.display,"Sign in",kColumnX,370,60,kInk);
+    ui::paragraph(canvas.list,context.fonts.regular,
+                  "Scan the QR code with your phone and choose your account. Or visit the address below and enter the code.",
+                  kColumnX,431,27,790,38,kInk,3);
+    const auto url = view.verification_url.empty() ? std::string("google.com/device") : view.verification_url;
+    ui::text(canvas.list,context.fonts.semibold,context.fonts.semibold.font->fit(url,26,800),
+             kColumnX,571,26,coral);
+    canvas.list.rounded_rect({kColumnX,602,796,113},22,gfx::Color::rgb(0xffffff,.07f));
+    const auto code = view.user_code.empty() ? std::string("----") : view.user_code;
+    const float size = std::min(57.f, 57.f*730.f/std::max(1.f,context.fonts.mono.measure(code,57)));
+    ui::text(canvas.list,context.fonts.mono,code,kColumnX+32,659+size*.35f,size,kInk);
+    constexpr float y = 779;
     if (view.state == yt::Load::loading)
     {
-        ui::text(canvas.list, context.fonts.regular, "Waiting for confirmation...", kColumnX, y,
-                 24.0f, kMuted);
-        const float pulse = ui::breathe(clock_);
-        canvas.list.circle(kColumnX + 300.0f, y - 8.0f, 6.0f + 4.0f * pulse,
-                           youtube_theme().accent);
+        const float pulse = context.settings.reduced_motion ? 0.f : ui::breathe(clock_);
+        canvas.list.circle(kColumnX+9,y-9,6+3*pulse,coral);
+        ui::text(canvas.list,context.fonts.regular,"Waiting for confirmation",kColumnX+33,y,25,kMuted);
     }
     else if (view.state == yt::Load::failed)
     {
         const std::string error = view.error.empty() ? std::string("Sign-in failed") : view.error;
-        ui::text(canvas.list, context.fonts.regular, error, kColumnX, y, 24.0f,
+        ui::text(canvas.list, context.fonts.regular, context.fonts.regular.font->fit(error,24,790), kColumnX, y, 24.0f,
                  youtube_theme().danger);
-        ui::text(canvas.list, context.fonts.regular, "Square: new code", kColumnX, y + 36.0f, 22.0f,
+        ui::text(canvas.list, context.fonts.regular, "Square   Get a new code", kColumnX, y + 36.0f, 22.0f,
                  kMuted);
     }
 }

@@ -78,7 +78,7 @@ class FeedView
 
   private:
     // Asks the cache for the pictures of the cards around the focus.
-    void refresh_thumbnails(const Context &context);
+    void refresh_thumbnails(const Context &context,float dt);
 
     // The picture a card shows: the portrait one for Shorts.
     std::string thumbnail_for(const yt::FeedItem &item) const;

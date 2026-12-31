@@ -47,6 +47,7 @@ struct Nav
     bool leave_player = false;  // close the player and go back to the tab
     bool leave_browse = false;  // close a playlist page and go back to the tab
     bool leave_channel = false; // close a channel page opened from elsewhere
+    std::string home_search;
     bool go_to = false;         // switch to `screen`
     int screen_index = 0;       // index into App::screen_count()
     bool start_login = false;

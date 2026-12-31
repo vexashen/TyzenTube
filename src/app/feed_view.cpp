@@ -59,7 +59,7 @@ FeedView::FeedView()
     grid_.style.card.text = ui::CardText::below;
     grid_.style.card.title_size = 21.0f;
     grid_.style.card.subtitle_size = 18.0f;
-    grid_.style.card.text_gap = 10.0f;
+    grid_.style.card.text_gap = 15.0f;
     grid_.style.card.badge_corner = ui::CardCorner::bottom_right;
     grid_.style.card.badge_size = 15.0f;
     grid_.style.card.focus_scale = 1.1f;
@@ -189,11 +189,11 @@ void FeedView::update(float dt, const Context &context)
     style_cards(grid_.style.card, settings);
     // Refresh visible thumbnails even without input (the grid may not call
     // handle() when it is inactive).
-    refresh_thumbnails(context);
+    refresh_thumbnails(context,dt);
     grid_.update(dt);
 }
 
-void FeedView::refresh_thumbnails(const Context &context)
+void FeedView::refresh_thumbnails(const Context &context,float dt)
 {
     // Only the rows around the focus ask for their pictures (a grid of
     // several pages would otherwise queue every one of them ahead of the
@@ -221,7 +221,7 @@ void FeedView::refresh_thumbnails(const Context &context)
                 const float aspect = context.thumbs.aspect(url);
                 card.image_aspect = aspect > 0 ? aspect : 1.f;
             }
-            card.texture = texture;
+            card.update_art(texture,dt,context.settings.reduced_motion);
             continue;
         }
         const CardBrand brand = card_brand(item.video_id, context.settings);
@@ -232,11 +232,11 @@ void FeedView::refresh_thumbnails(const Context &context)
             const std::uint32_t branded = context.thumbs.texture(brand.thumbnail_url,rank);
             if (branded != 0)
             {
-                card.texture = branded;
+                card.update_art(branded,dt,context.settings.reduced_motion);
                 continue;
             }
         }
-        card.texture = context.thumbs.texture(url,rank);
+        card.update_art(context.thumbs.texture(url,rank),dt,context.settings.reduced_motion);
         if (portrait_ && card.texture != 0)
         {
             const float aspect = context.thumbs.aspect(url);
