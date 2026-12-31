@@ -1,0 +1,85 @@
+name: Publish TyzenTube
+on:
+  push:
+    tags: ['v*.*.*']
+    branches: ['release-assets/v1.36.4']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tyzentube-release
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      target: ${{ steps.version.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          target="$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == refs/heads/release-assets/v1.36.4 ]]; then
+            tag=v1.36.4
+            target=44461ac247b6d0e22804bc1455c02db92335a725
+          else
+            [[ "$GITHUB_REF" == refs/tags/* ]]
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "ZIP=TyzenTube-PS5-${tag#v}.zip" >> "$GITHUB_ENV"
+      - name: Restore tested package or build tagged source
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [[ "$ZIP" == TyzenTube-PS5-1.36.4.zip ]]; then
+            cat release-parts/part-* > "dist/$ZIP"
+            echo "09e3e8d5eb656a54b6e3c1323390d2fcbd54333d779e8446fc8ab79f57c2d673  dist/$ZIP" | sha256sum -c -
+          else
+            sudo apt-get update
+            sudo apt-get install -y clang-19 lld-19 llvm-19 ninja-build zstd pkg-config
+            export PATH="/usr/lib/llvm-19/bin:$PATH" PS5_CLANG=clang USE_CCACHE=0
+            python3 tools/restore-assets.py
+            make deps
+            make pacbrew
+            make
+            python3 tools/package-tyzen.py
+          fi
+          make test-integration
+          python3 release/make-record.py "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY_OWNER" --artifact "dist/$ZIP" > dist/PPSA97425.json
+          python3 release/check-record.py "dist/$ZIP" dist/PPSA97425.json
+          mkdir publish
+          cp "dist/$ZIP" dist/PPSA97425.json release/NOTES.md publish/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-package
+          path: publish/
+          retention-days: 7
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-package
+      - name: Publish once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+          TARGET: ${{ needs.package.outputs.target }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists"
+            exit 1
+          fi
+          gh release create "$TAG" "TyzenTube-PS5-${TAG#v}.zip" -R "$GITHUB_REPOSITORY" --target "$TARGET" --title "TyzenTube ${TAG#v}" --notes-file NOTES.md
