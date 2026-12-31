@@ -72,7 +72,8 @@ class InnerTube
     // (403) while another client's URL for the same video plays. The caller
     // tries them in order. Returns false only when no client answered at all.
     bool player_variants(const std::string &video_id, std::vector<VideoInfo> *out,
-                         std::string *error, std::function<bool()> cancelled = {});
+                         std::string *error, std::function<bool()> cancelled = {},
+                         std::function<bool(const VideoInfo &)> sufficient = {});
     bool related(const std::string &video_id, FeedPage *page);
     // The day a video went up, asked of the signed-out web client: *iso from
     // the player's microformat ("2005-04-23"), else *text from its watch page

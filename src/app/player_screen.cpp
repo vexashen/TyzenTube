@@ -8,6 +8,7 @@
 // player. Circle leaves (and closes the player through the app).
 
 #include "app/player_screen.hpp"
+#include "app/icons.hpp"
 #include "app/recovery.hpp"
 
 #include "core/i18n.hpp"
@@ -2870,28 +2871,30 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
 
     if (view.state == yt::Load::loading || (!consumed_player_ && player_ == nullptr))
     {
-        // YouTube's spinner: a red arc that turns while it grows and
-        // shrinks (Material's indeterminate progress circle).
-        constexpr float kPi = 3.14159265f;
-        constexpr float kCycle = 1.4f;
-        const float cycles = clock_ / kCycle;
-        const float phase = cycles - std::floor(cycles);
-        const auto ease = [](float x) { return x * x * (3.0f - 2.0f * x); };
-        const float grown = 1.35f * kPi;
-        float start = clock_ * 4.0f + std::floor(cycles) * grown;
-        float sweep = 0.0f;
-        if (phase < 0.5f)
-            sweep = 0.15f * kPi + grown * ease(phase / 0.5f);
-        else
+        auto &surface = canvas.list;
+        const auto ink = gfx::Color::rgb(0x0b0b13);
+        const auto accent = gfx::Color::rgb(0xff6176);
+        surface.rounded_rect({0,0,1920,1080},0,ink);
+        if (const auto art = icon_texture("cinema"))
+            surface.image(art,{0,0,1920,1080},gfx::kFullUv,gfx::Color::rgb(0xffffff,.90f),0);
+        surface.gradient_rect_h({0,0,1660,1080},0,ink,ink.with_alpha(0.f));
+        const auto white = gfx::Color::rgb(0xfffafc);
+        if (const auto mark = icon_texture("logo"))
+            surface.image(mark,{146,108,84,84},gfx::kFullUv,white,16);
+        ui::text(surface,context.fonts.semibold,"TyzenTube",250,161,34,white);
+        ui::text(surface,context.fonts.semibold,"NOW OPENING",150,405,23,accent);
+        const auto &title = view.info.title;
+        ui::paragraph(surface,context.fonts.display,title.empty() ? "Preparing playback" : title,
+                      146,493,58,1080,68,white,2);
+        if (!view.info.author.empty())
+            ui::text(surface,context.fonts.regular,context.fonts.regular.font->fit(view.info.author,29,1000),
+                     150,630,29,gfx::Color::rgb(0xc3bed1));
+        for (int i=0; i<7; ++i)
         {
-            const float shrink = ease((phase - 0.5f) / 0.5f);
-            sweep = 0.15f * kPi + grown * (1.0f - shrink);
-            start += grown * shrink;
+            const float phase = context.settings.reduced_motion ? 0.f : clock_*5.f;
+            const float height = 13.f+27.f*(.5f+.5f*std::sin(phase-i*.86f));
+            surface.rounded_rect({150.f+i*11.f,788.f-height*.5f,6.f,height},3,accent);
         }
-        canvas.list.arc(gfx::kVirtualWidth * 0.5f, gfx::kVirtualHeight * 0.5f, 52.0f, 7.0f, start,
-                        sweep, gfx::Color::rgb(0xff203d));
-        // Only a long wait says more: what the app is waiting on.
-        if (waiting_s_ >= 0.45f)
         {
             std::string status = view.stage == "Warteschlange" ? "Waiting for player" :
                 view.stage == "Player info" ? "Getting video details" :
@@ -2899,8 +2902,8 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
                 view.stage == "Decoder" ? "Opening video and audio" :
                 view.stage == "Player code" ? "Preparing playback" : view.stage;
             if (recovery_cap_ > 0) status += "   ·   Up to " + std::to_string(recovery_cap_) + "p";
-            ui::text(canvas.list, context.fonts.regular, status, 960.0f,
-                     640.0f, 24.0f, gfx::Color::rgb(0xe0e0e0), gfx::Align::center);
+            ui::text(canvas.list, context.fonts.regular, status.empty() ? "Connecting" : status, 250.f,
+                     797.f, 26.f, gfx::Color::rgb(0xe0e0e0));
             if (context.settings.dev_stats && waiting_s_ >= 2.0f) draw_log_lines(canvas, context, 7);
         }
         return;

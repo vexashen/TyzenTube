@@ -375,6 +375,7 @@ void App::show(std::size_t index)
     }
     if (index < kTabCount)
         last_tab_ = index;
+    tab_enter_ = !settings_.reduced_motion && index != current_ && index < kTabCount && current_ < kTabCount ? .145f : 0.f;
     current_ = index;
     screens_[current_]->enter();
 }
@@ -2243,6 +2244,7 @@ const InputFrame &App::gate_input(const InputFrame &input, float dt)
 
 void App::update(const InputFrame &raw_input, float dt)
 {
+    tab_enter_ = std::max(0.f, tab_enter_ - dt);
     feedback_.clear();
     gfx::set_screen_size(static_cast<float>(settings_.screen_size) / 100.0f);
     apply_language();
@@ -2625,7 +2627,9 @@ void App::update(const InputFrame &raw_input, float dt)
     if (!settings_.focus_preload && preload_.enabled) service_.preload_video({});
     preload_.enabled = settings_.focus_preload;
     const bool browsing = current_ == kHomeScreen || current_ == kSearchScreen ||
-                          current_ == kSubscriptionsScreen || current_ == kHistoryScreen;
+                          current_ == kSubscriptionsScreen || current_ == kHistoryScreen ||
+                          (current_ >= kSportsScreen && current_ <= kMusicScreen) ||
+                          current_ == kBrowseScreen || current_ == kChannelScreen;
     const auto *candidate = settings_.focus_preload && !player_screen.parked && browsing && !rail_focused_ &&
         !card_menu_.active() ? screens_[current_]->focused_item() : nullptr;
     const std::string focus_id = candidate && !candidate->live && !candidate->short_form &&
@@ -3027,7 +3031,7 @@ void App::draw_sidebar(ui::Canvas &canvas)
     const float orb_y = mix(92.0f, 112.0f);
     const float orb_r = mix(25.0f, 46.0f);
     const float search_x = mix(52.0f, 160.0f);
-    list.circle(search_x, orb_y, orb_r, gfx::Color::rgb(0xff203d));
+    list.circle(search_x, orb_y, orb_r, gfx::Color::rgb(0xeb405e));
     if (focus == 0 && !avatar_focus_)
         list.ring(search_x, orb_y, orb_r + 7.0f, 4.0f, white);
     if (rail_.icon)
@@ -3067,7 +3071,7 @@ void App::draw_sidebar(ui::Canvas &canvas)
     // others grey; the one the focus is on while the panel is open is white.
     const auto &entries = rail_.entries();
     const int current = rail_.current();
-    if(open>.8f)ui::text(list,fonts_.regular,"L1 / R1   Move      Triangle   Unpin",54,199,22,grey);
+
     const float top = mix(210.0f, 260.0f);
     const float pitch = mix(72.0f, 76.0f);
     // More entries than fit: the list scrolls to keep the focus (or the
@@ -3265,6 +3269,12 @@ void App::draw_screen()
         glow_.draw_backdrop(frame_.scene, settings_.color_scheme);
     if (shift > 0.5f)
         frame_.scene.push_transform(1.0f, 0.0f, 0.0f, shift, 0.0f);
+    if (tab_enter_ > 0.f)
+    {
+        const float u = tab_enter_ / .145f;
+        frame_.scene.push_transform(1.f,0.f,0.f,0.f,16.f*u*u);
+        frame_.scene.push_opacity(1.f-.26f*u*u);
+    }
     if (glow_shown_ && screens_[current_]->glow_hero())
         glow_.draw_hero(frame_.scene, fonts_, current_ == kHomeScreen && !rail_focused_,
                         settings_.swap_confirm, hold_active_ ? hold_time_ / kHoldSeconds : 0.0f);
@@ -3294,6 +3304,11 @@ void App::draw_screen()
     {
         screens_[current_]->draw(context_, frame_);
         if (current_==kPlayerScreen) play.draw_dashboard(frame_);
+    }
+    if (tab_enter_ > 0.f)
+    {
+        frame_.scene.pop_opacity();
+        frame_.scene.pop_transform();
     }
     if (shift > 0.5f)
         frame_.scene.pop_transform();

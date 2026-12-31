@@ -258,6 +258,7 @@ class App
     std::size_t player_return_ = 0; // where Circle in the player goes back to
     Context context_;
     std::vector<std::unique_ptr<Screen>> screens_;
+    float tab_enter_ = 0.f;
     std::vector<std::unique_ptr<Screen>>::size_type current_ = kHomeScreen;
     std::size_t last_tab_ = kHomeScreen; // the tab a non-tab screen returns to
     std::size_t login_return_ = 0;       // where a finished sign-in goes back to

@@ -135,12 +135,12 @@ enum : int
 
 constexpr std::size_t kMaxAccounts = 3;
 
-constexpr int kColumns = 6;
-constexpr float kTileW = 236.0f;
-constexpr float kTileH = 236.0f;
-constexpr float kTileGap = 18.0f;
+constexpr int kColumns = 2;
+constexpr float kTileW = 750.0f;
+constexpr float kTileH = 116.0f;
+constexpr float kTileGap = 14.0f;
 constexpr float kGridX = 170.0f;
-constexpr float kGridY = 200.0f;
+constexpr float kGridY = 180.0f;
 
 constexpr int kHeights[] = {720, 1080, 1440, 2160, 4320};
 
@@ -1534,13 +1534,20 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.25.0");
+            return std::string("TyzenTube   v1.27.0");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
-    ui::text(list, context.fonts.semibold, version_label, kGridX, 134.f, 32.f,
-             gfx::Color::rgb(0xf1f1f1));
-    // SmartTube's tiles: dark squares, a white icon, the name under it; the
-    // focused tile lightens and its name sits on a white strip.
+    const auto coral = gfx::Color::rgb(0xff6176);
+    const auto white = gfx::Color::rgb(0xfaf8ff);
+    list.gradient_rect_h({112,0,1808,1080},0,gfx::Color::rgb(0x16121f),gfx::Color::rgb(0x0b0b13));
+    list.rounded_rect({kGridX,96,8,51},4,coral);
+    ui::text(list,context.fonts.display,"Settings",kGridX+30,140,51,white);
+    ui::text(list,context.fonts.semibold,version_label,kGridX+480,134,25,coral,gfx::Align::right);
+    static constexpr const char *notes[] = {
+        "Profiles and sign-in", "Appearance and navigation", "Video and audio",
+        "Caption style and language", "Startup and behavior", "Search preferences",
+        "Segments and skipping", "Control from another device", "Logs and diagnostics",
+        "Connection diagnostics", "Version and release information", "Credits and licenses"};
     for (std::size_t i = 0; i < tiles_.size(); ++i)
     {
         const int index = static_cast<int>(i);
@@ -1548,16 +1555,23 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const float y = kGridY + static_cast<float>(index / kColumns) * (kTileH + kTileGap);
         const bool focused = index == focus_;
         const gfx::Rect tile{x, y, kTileW, kTileH};
-        list.rounded_rect(tile, 0.0f, gfx::Color::rgb(focused ? 0x2c2c2c : 0x1e1e1e));
-        const gfx::Rect art{tile.cx() - 56.0f, y + 48.0f, 112.0f, 112.0f};
-        if (!app::draw_icon(list, icon_name(tiles_[i].icon), art, gfx::Color::rgb(0xffffff)))
-            draw_icon(list, tiles_[i].icon, art);
-        const gfx::Rect strip{x, y + kTileH - 54.0f, kTileW, 54.0f};
         if (focused)
-            list.rounded_rect(strip, 0.0f, gfx::Color::rgb(0xffffff));
-        ui::text(list, context.fonts.regular, tiles_[i].label, strip.cx(), strip.cy() + 9.0f, 24.0f,
-                 focused ? gfx::Color::rgb(0x111111) : gfx::Color::rgb(0xffffff),
-                 gfx::Align::center);
+            list.gradient_rect_h(tile,22,gfx::Color::rgb(0x702d46),gfx::Color::rgb(0x382037));
+        else
+            list.rounded_rect(tile,22,gfx::Color::rgb(0x201e2d));
+        if (focused) list.rounded_rect({x,y+18,6,80},3,coral);
+        list.rounded_rect({x+32,y+19,78,78},25,focused ? coral : gfx::Color::rgb(0x303040));
+        const gfx::Rect art{x+49,y+36,44,44};
+        if (!app::draw_icon(list, icon_name(tiles_[i].icon), art, white))
+            draw_icon(list, tiles_[i].icon, art);
+        ui::text(list,context.fonts.semibold,tiles_[i].label,x+140,y+52,30,white);
+        if (i < sizeof(notes)/sizeof(notes[0]))
+            ui::text(list,context.fonts.regular,notes[i],x+140,y+87,23,gfx::Color::rgb(0xc9c6d6));
+        if (focused)
+        {
+            list.line(x+688,y+46,x+700,y+58,4,coral);
+            list.line(x+700,y+58,x+688,y+70,4,coral);
+        }
     }
 }
 

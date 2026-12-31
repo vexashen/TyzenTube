@@ -18,8 +18,8 @@ namespace
 
 // The page under everything: a deep blue-black, like the night the picture
 // glows out of.
-const gfx::Color kPage = gfx::Color::rgb(0x0f0f0f);
-const gfx::Color kAccent = gfx::Color::rgb(0xff203d);
+const gfx::Color kPage = gfx::Color::rgb(0x0c0c14);
+const gfx::Color kAccent = gfx::Color::rgb(0xff6176);
 const gfx::Color kTitle = gfx::Color::rgb(0xffffff);
 const gfx::Color kMeta = gfx::Color::rgb(0xc0c0c0);
 constexpr float kRestS = 0.13f;   // the focus rests this long before the picture follows
@@ -166,7 +166,7 @@ void GlowBackdrop::draw_backdrop(gfx::DrawList &list,int scheme) const
     const auto base = scheme==4 ? gfx::Color::rgb(0) : scheme==5 ? gfx::Color::rgb(0x070e20) : kPage;
     const auto tint = scheme==4 ? base : scheme==5 ? gfx::mix(base,tone_,.25f) : tone_;
     const gfx::Rect screen{0.0f, 0.0f, gfx::kVirtualWidth, gfx::kVirtualHeight};
-    list.rounded_rect(screen, 0.0f, base);
+    list.rounded_rect({0,686,screen.w,screen.h-686}, 0.0f, base);
     list.rounded_rect({0.f,0.f,1920.f,686.f},0.f,tint);
     // Keep the text side dark. Artwork is fixed while the sidebar opens.
     const gfx::Rect cover{640.0f,-34.0f,1280.0f,720.0f};
@@ -196,9 +196,9 @@ void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool h
     float right = x;
     if (!label_.empty())
     {
-        list.rounded_rect({x,100,6,24},3,kAccent);
+        list.rounded_rect({x,102,7,20},3,kAccent);
         const auto label = fonts.semibold.font->fit(label_,22,540);
-        ui::text(list,fonts.semibold,label,x+20,120,22,live_ ? kAccent : kTitle);
+        ui::text(list,fonts.semibold,label,x+20,120,22,live_ ? kTitle : kAccent);
         right += 46+fonts.semibold.measure(label,22);
     }
     if (!duration_.empty())
@@ -215,7 +215,7 @@ void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool h
     if (home)
     {
         const char *action = collection_ ? "Open" : live_ ? "Watch live" : "Play";
-        list.rounded_rect({x,375,185,62},31,kTitle);
+        list.gradient_rect_h({x,375,185,62},19,gfx::Color::rgb(0xffadb2),kAccent);
         const auto dark = gfx::Color::rgb(0x101010);
         if (swap) list.ring(x+36,406,11,3,dark);
         else
@@ -224,9 +224,9 @@ void GlowBackdrop::draw_hero(gfx::DrawList &list, const ui::Fonts &fonts, bool h
             list.line(x+44,398,x+28,414,3,dark);
         }
         ui::text(list,fonts.semibold,action,x+106,415,24,dark,gfx::Align::center);
-        list.rounded_rect({x+200,375,196,62},31,gfx::Color::rgb(0x2c2c30));
+        list.rounded_rect({x+200,375,196,62},19,gfx::Color::rgb(0x292938));
         list.rounded_rect({x+226,396,20,20},3,kTitle);
-        list.rounded_rect({x+229,399,14,14},1,gfx::Color::rgb(0x2c2c30));
+        list.rounded_rect({x+229,399,14,14},1,gfx::Color::rgb(0x292938));
         ui::text(list,fonts.semibold,"More",x+265,415,24,kTitle);
         for (int i=0;i<3;i++) list.circle(x+351+i*9,406,2.7f,kTitle);
         if (hold>0.0f)

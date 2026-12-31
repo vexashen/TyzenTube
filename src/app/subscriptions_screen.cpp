@@ -126,7 +126,13 @@ void SubscriptionsScreen::refresh_from_service()
         items.push_back(liked);
         for (const yt::FeedItem &item : view.items)
         {
-            if (item.is_playlist() && item.video_id != "VLWL" && item.video_id != "VLLL")
+            if (item.video_id == "VLWL" || item.video_id == "VLLL")
+            {
+                auto &card = items[item.video_id == "VLWL" ? 0 : 1];
+                if (!item.thumbnail_url.empty()) card.thumbnail_url = item.thumbnail_url;
+                card.badge = item.badge;
+            }
+            else if (item.is_playlist())
                 items.push_back(item);
         }
         subs_.set_items(items, context_);

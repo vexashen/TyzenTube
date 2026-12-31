@@ -848,21 +848,7 @@ class HardwareWorker
         const std::size_t size =
             static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
 
-        std::unique_ptr<std::uint8_t[]> bytes;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            for (auto it = spare_.begin(); it != spare_.end(); ++it)
-            {
-                if (it->size == size)
-                {
-                    bytes = std::move(it->bytes);
-                    spare_.erase(it);
-                    break;
-                }
-            }
-        }
-        if (bytes == nullptr)
-            bytes.reset(new (std::nothrow) std::uint8_t[size + kScaleSlack]);
+        auto bytes = take_spare(size);
         if (bytes == nullptr)
             return; // out of memory: this picture is dropped (shown stays false)
 
@@ -987,6 +973,9 @@ class HardwareWorker
                     return bytes;
                 }
             }
+            // On a resolution change, release incompatible frames before
+            // allocating a new one. Active and queued frames are independent.
+            spare_.clear();
         }
         return std::unique_ptr<std::uint8_t[]>(new (std::nothrow) std::uint8_t[size + kScaleSlack]);
     }

@@ -9,6 +9,7 @@
 
 #include <unordered_set>
 #include "yt/service.hpp"
+#include "yt/startup_policy.hpp"
 #include "yt/playback_policy.hpp"
 
 #include "core/save_file.hpp"
@@ -149,6 +150,7 @@ struct Service::Impl
         std::string video_id;
         CodecChoice choice;
         std::uint64_t video_generation = 0;
+        bool full_scan = false;
         bool close_video = false;
         bool sign_in = false;
         bool cancel_sign_in = false;
@@ -293,6 +295,21 @@ struct Service::Impl
     CodecChoice warm_choice;
     VideoPrefix warm_bytes;
 
+    // The UI needs selection metadata, never signed stream URLs or raw responses.
+    static VideoInfo display_info(const VideoInfo &info)
+    {
+        VideoInfo copy = info;
+        std::string{}.swap(copy.raw_body);
+        for (auto &format : copy.formats)
+        {
+            std::string(format.url.empty() ? "" : "-").swap(format.url);
+            std::string{}.swap(format.cipher_url);
+            std::string{}.swap(format.cipher_s);
+            std::string{}.swap(format.cipher_sp);
+        }
+        return copy;
+    }
+
     void warm_loop()
     {
         for (;;)
@@ -320,8 +337,9 @@ struct Service::Impl
             const bool ok = client.player_variants(id, &result, &error, [&] {
                 std::lock_guard<std::mutex> guard(mutex);
                 return quit || serial != warm_serial || epoch != credential_epoch.load();
-            });
+            }, [&](const VideoInfo &v) { return quick_pair(v,pick); });
             if (!ok || result.empty() || result.front().live_now) continue;
+            prefer_ready(result,pick);
             lock.lock();
             if (quit || serial != warm_serial || epoch != credential_epoch.load()) continue;
             warm_id = id;
@@ -1380,6 +1398,42 @@ struct Service::Impl
                     view.shelf_more.push_back(std::move(entry));
             }
         }
+        // Publish the library first. Only request missing artwork on the feed worker.
+        if (kind == FeedKind::library && !more && auth.signed_in())
+        {
+            for (const char *id : {"VLWL", "VLLL"})
+            {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    if (quit || any_request()) break;
+                    bool covered = false;
+                    for (const auto &card : library.items)
+                        if (card.video_id == id && !card.thumbnail_url.empty()) covered = true;
+                    if (covered) continue;
+                }
+                FeedPage preview;
+                if (!tube.browse(id, &preview)) continue;
+                for (const auto &video : preview.items)
+                {
+                    if (video.video_id.size() != 11) continue;
+                    std::lock_guard<std::mutex> lock(mutex);
+                    if (quit || job.switch_account || job.sign_out || job.add_account) return;
+                    FeedItem *cover = nullptr;
+                    for (auto &card : library.items)
+                        if (card.video_id == id) cover = &card;
+                    if (!cover)
+                    {
+                        library.items.emplace_back();
+                        cover = &library.items.back();
+                        cover->video_id = id;
+                        cover->title = id[2] == 'W' ? "Watch later" : "Liked videos";
+                    }
+                    cover->thumbnail_url = "https://i.ytimg.com/vi/" + video.video_id + "/mqdefault.jpg";
+                    ++library.revision;
+                    break;
+                }
+            }
+        }
         if (kind == FeedKind::history && !more)
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -1549,7 +1603,7 @@ struct Service::Impl
                               static_cast<double>(left_ms) / 1000.0);
                 video_holding = true;
                 char text[96];
-                std::snprintf(text, sizeof(text), "Waiting %lld s (YouTube ad time, no ad shown)",
+                std::snprintf(text, sizeof(text), "Stream available in %lld s",
                               (left_ms + 999) / 1000);
                 if (video.stage != text)
                 {
@@ -1557,7 +1611,10 @@ struct Service::Impl
                     video.revision++;
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            std::unique_lock<std::mutex> guard(mutex);
+            if (wake.wait_for(guard, std::chrono::milliseconds(std::min(1000LL, left_ms)),
+                              [&] { return quit || generation != video_generation; }))
+                return false;
         }
     }
 
@@ -1748,7 +1805,7 @@ struct Service::Impl
         return "no_stream (" + summary + "; " + cause + ")";
     }
 
-    void do_video(const std::string &video_id, CodecChoice choice, std::uint64_t generation)
+    void do_video(const std::string &video_id, CodecChoice choice, std::uint64_t generation, bool full_scan)
     {
         log::line("video: request id=%s cap=%d codecs avc=%d vp9=%d av1=%d", video_id.c_str(),
                   choice.max_height, choice.avc ? 1 : 0, choice.vp9 ? 1 : 0, choice.av1 ? 1 : 0);
@@ -1775,7 +1832,14 @@ struct Service::Impl
         }
         const bool from_focus = !variants.empty();
         if (from_focus) log::line("startup: focused video metadata hit");
-        if (variants.empty() && !tube.player_variants(video_id, &variants, &player_error))
+        bool shortened = false;
+        if (variants.empty() && !tube.player_variants(video_id, &variants, &player_error, [&] {
+                std::lock_guard<std::mutex> guard(mutex);
+                return quit || generation != video_generation;
+            }, [&](const VideoInfo &v) {
+                shortened = !full_scan && quick_pair(v,choice);
+                return shortened;
+            }))
         {
             log::line("video: player info failed status=%ld error=%s", tube.last_status(),
                       player_error.c_str());
@@ -1807,6 +1871,7 @@ struct Service::Impl
                                        : player_error);
             return;
         }
+        prefer_ready(variants,choice);
         if (variants.front().title.empty())
         {
             // Some answers (the TV client's for an age-restricted video)
@@ -1840,7 +1905,7 @@ struct Service::Impl
             std::lock_guard<std::mutex> lock(mutex);
             if (generation != video_generation)
                 return;
-            video.info = variants.front(); // the title, before anything plays
+            video.info = display_info(variants.front()); // the title, before anything plays
         }
 
         // The first client's player error is the interesting one: if every
@@ -2133,7 +2198,7 @@ struct Service::Impl
                     player_open = true;
                     opened_video = video_id;
                     opened_choice = choice;
-                    video.info = info;
+                    video.info = display_info(info);
                     // Subtitles: the stream's client may answer without the
                     // caption list another client gave.
                     for (const VideoInfo &variant : variants)
@@ -2234,7 +2299,7 @@ struct Service::Impl
             }
         }
 
-        if (from_focus)
+        if ((from_focus || shortened) && !full_scan)
         {
             // The one-shot entry was consumed. Retry through the usual
             // foreground path once, unless the user has left this video.
@@ -2242,10 +2307,11 @@ struct Service::Impl
             if (!quit && generation == video_generation && video_running && !job.close_video)
             {
                 job.video = true;
+                job.full_scan = true;
                 job.video_generation = generation;
                 job.video_id = video_id;
                 job.choice = choice;
-                log::line("startup: refreshing failed preloaded details");
+                log::line("startup: retrying with full stream selection");
                 wake.notify_all();
             }
             return;
@@ -2544,7 +2610,7 @@ struct Service::Impl
             }
             // Start the selected video before background feeds in this batch.
             if (taken.video)
-                do_video(taken.video_id, taken.choice, taken.video_generation);
+                do_video(taken.video_id, taken.choice, taken.video_generation, taken.full_scan);
             if (taken.home)
             {
                 {
@@ -3226,6 +3292,7 @@ void Service::request_video(std::string video_id, CodecChoice choice)
     ++impl_->warm_serial;
     impl_->warm_pending.clear();
     impl_->job.video = true;
+    impl_->job.full_scan = false;
     impl_->job.video_id = std::move(video_id);
     impl_->job.choice = choice;
     impl_->video_generation++;
@@ -3603,18 +3670,7 @@ std::uint64_t Service::video_revision() const
 VideoView Service::video() const
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    VideoView view = impl_->video;
-    // The frame thread reads the formats for the quality and audio-track
-    // menus only: the long stream URLs and cipher strings are dropped from its
-    // copy (a one-character url keeps them "playable" for the selector).
-    for (Format &format : view.info.formats)
-    {
-        format.url = format.url.empty() ? std::string() : std::string("-");
-        format.cipher_url.clear();
-        format.cipher_s.clear();
-        format.cipher_sp.clear();
-    }
-    return view;
+    return impl_->video;
 }
 
 std::uint64_t Service::login_revision() const

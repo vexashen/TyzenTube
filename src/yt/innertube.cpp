@@ -2917,6 +2917,7 @@ struct InnerTube::Impl
         const std::string value = response.error.empty() && response.http_ok()
                                       ? signature_timestamp(response.body)
                                       : std::string();
+        if (sts_cache.size() >= 16) sts_cache.erase(sts_cache.begin());
         sts_cache.emplace_back(player_js_url, value);
         if (!value.empty())
             sts = value;
@@ -3899,7 +3900,8 @@ bool InnerTube::shorts(FeedPage *page, const std::string &continuation)
 }
 
 bool InnerTube::player_variants(const std::string &video_id, std::vector<VideoInfo> *out,
-                                std::string *error, std::function<bool()> cancelled)
+                                std::string *error, std::function<bool()> cancelled,
+                         std::function<bool(const VideoInfo &)> sufficient)
 {
     if (out == nullptr)
         return false;
@@ -3955,7 +3957,7 @@ bool InnerTube::player_variants(const std::string &video_id, std::vector<VideoIn
                           candidate.preroll_ads, candidate.preroll_wait_s);
                 // The first answer names the player JS; its signature
                 // timestamp then rides every later request of the chain.
-                impl_->ensure_sts(candidate.player_js_url);
+                // Only fetch the script if we actually need another answer.
                 log::line("player: %s %s [%s]", client.name,
                           format_summary(candidate.formats).c_str(), candidate.census.c_str());
                 if (candidate.live_now)
@@ -3980,7 +3982,12 @@ bool InnerTube::player_variants(const std::string &video_id, std::vector<VideoIn
         chain += reason;
 
         if (answered)
+        {
+            if (sufficient && sufficient(out->back())) break;
+            if (&client != &kPlayerClients[std::size(kPlayerClients)-1])
+                impl_->ensure_sts(out->back().player_js_url);
             continue;
+        }
 
         // The bot gate on one client is not the end: the first client asks
         // without the account, and the signed-in TV clients behind it are

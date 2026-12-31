@@ -200,8 +200,8 @@ void TopicScreen::draw(const Context &context, Frame &frame) const
     // SmartTube names the section in its sidebar only; a playlist page keeps
     // its title.
     if (playlist_page_)
-        ui::text(canvas.list, context.fonts.semibold, title_.c_str(), kContentX, kSectionTitleY,
-                 kSectionTitleSize, gfx::Color::rgb(0xf1f1f1));
+        ui::text(canvas.list, context.fonts.semibold, context.fonts.semibold.font->fit(title_,30,980), kContentX,
+                 glow_layout(context.settings) ? 64.f : kSectionTitleY, 30.f, gfx::Color::rgb(0xf1f1f1));
     if (use_rows_)
         rows_.draw(canvas);
     else

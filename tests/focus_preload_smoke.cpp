@@ -9,9 +9,9 @@ int main() {
     };
     for(int i=0;i<100;i++) assert(ticks(std::to_string(i), 25)==0);
     assert(ticks("",120)==0);
-    assert(ticks("first",45)==0);
+    assert(ticks("first",26)==0);
     assert(ticks("first",8)==1);
-    assert(ticks("second",290)==0);
+    assert(ticks("second",145)==0);
     assert(ticks("third",90)==1);
     assert(ticks("third",4000)==0);
     assert(ticks("",1)==0);

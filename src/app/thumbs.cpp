@@ -178,16 +178,18 @@ struct ThumbCache::Impl
     {
     }
 
+    std::uint64_t cache_epoch = 0;
     void worker_loop()
     {
         for (;;)
         {
             std::string key;
+            std::uint64_t epoch;
             bool pressure = false;
             {
                 std::unique_lock<std::mutex> lock(mutex);
                 wake.wait(lock,
-                          [this] { return quit || maintenance || (!work.empty() && ready.size() < 12 && active < (quiet ? 1 : parallel)); });
+                          [this] { return quit || maintenance || (!work.empty() && ready.size() < (quiet ? 2u : 6u) && active < (quiet ? 1 : parallel)); });
                 if (quit)
                     return;
                 if (maintenance)
@@ -212,6 +214,7 @@ struct ThumbCache::Impl
                         newest_asked = asked;
                     }
                 }
+                epoch = cache_epoch;
                 key = std::move(newest->url);
                 work.erase(newest);
             }
@@ -256,7 +259,7 @@ struct ThumbCache::Impl
                 if (result.width <= 0 || result.height <= 0 ||
                     static_cast<std::size_t>(result.width) * result.height > cap)
                 {
-                    result.rgba.clear();
+                    decltype(result.rgba){}.swap(result.rgba);
                     result.failed = true;
                 }
                 else if (key.find("dearrow-thumb") != std::string::npos ||
@@ -271,7 +274,7 @@ struct ThumbCache::Impl
             }
 
             std::lock_guard<std::mutex> lock(mutex);
-            ready.push_back(std::move(result));
+            if (epoch == cache_epoch) ready.push_back(std::move(result));
             --active;
             wake.notify_all();
         }
@@ -520,7 +523,7 @@ void ThumbCache::pump(bool interactive)
         UploadBudget budget(busy);
         std::size_t take = 0;
         while (take < impl_->ready.size() && budget.take(impl_->ready[take].rgba.size())) ++take;
-        if (expand || (take && impl_->ready.size() >= 12)) impl_->wake.notify_all();
+        if (expand || take) impl_->wake.notify_all();
         ready.assign(std::make_move_iterator(impl_->ready.begin()),
                      std::make_move_iterator(impl_->ready.begin() + static_cast<long>(take)));
         impl_->ready.erase(impl_->ready.begin(), impl_->ready.begin() + static_cast<long>(take));
@@ -593,6 +596,7 @@ void ThumbCache::clear()
     }
     impl_->entries.clear();
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    ++impl_->cache_epoch;
     impl_->work.clear();
     impl_->ready.clear();
     impl_->in_flight.clear();

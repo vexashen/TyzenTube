@@ -18,9 +18,9 @@ struct FocusPreload {
         }
         if (sent || id.empty()) return false;
         dwell += dt;
-        if (dwell < 0.8f || cooldown > 0) return false;
+        if (dwell < 0.50f || cooldown > 0) return false;
         sent = true;
-        cooldown = 6.f;
+        cooldown = 3.f;
         return true;
     }
 };

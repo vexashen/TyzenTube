@@ -556,7 +556,7 @@ bool Auth::refresh(std::string *error)
     add(kFallbackClientId, kFallbackClientSecret);
 
     bool done = false;
-    bool every_grant_refused = true;
+    bool every_grant_refused = !clients.empty();
     for (const auto &[id, secret] : clients)
     {
         std::string body = "grant_type=refresh_token&refresh_token=";
@@ -609,6 +609,7 @@ bool Auth::refresh(std::string *error)
         // A refusal that names the client or the grant may be the wrong
         // client for this grant: the next pair gets its turn. Anything else
         // (a temporary refusal, a portal) keeps the token as it is.
+        if (response.status == 429 || response.status >= 500) return false;
         if (code != "invalid_grant" && code != "unauthorized_client" && code != "invalid_client")
             return false;
         if (code != "invalid_grant")

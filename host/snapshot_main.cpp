@@ -415,7 +415,15 @@ int main(int argc, char **argv)
             video.info.formats.push_back(format);
         }
     }
-    if (std::getenv("YT_SNAPSHOT_FAIL") != nullptr)
+    if (std::getenv("TYZEN_PREVIEW_LOADING"))
+    {
+        video.state = yt::Load::loading;
+        video.stage = "Opening video and audio";
+        video.info.title = "Inside the control room";
+        video.info.author = "Studio Sessions";
+        service.inject_video(video, nullptr);
+    }
+    else if (std::getenv("YT_SNAPSHOT_FAIL") != nullptr)
     {
         yt::log::line("video: request id=aqz-KE-bpKQ cap=1080 codecs avc=1 vp9=1 av1=1");
         yt::log::line("video: player info ok id=aqz-KE-bpKQ title=fixture formats=5 length=1548");
