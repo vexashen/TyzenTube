@@ -103,6 +103,7 @@ class PlayerChrome
         live_ = live;
     }
     void set_playing(bool playing);
+    void set_finished(bool value) { finished_=value; }
     void set_ranges(std::vector<ui::MediaRange> ranges);
     void set_info(std::string title, std::string subtitle, std::string quality);
     void set_has_next(bool has_next);
@@ -292,7 +293,7 @@ class PlayerChrome
     bool seek_ready_ = false;
     int seek_streak_ = 0;   // presses in a row: the step grows while held
     float seek_gap_ = 1.0f; // seconds since the last seek press
-    bool playing_ = true;
+    bool playing_ = true, finished_=false;
     std::vector<ui::MediaRange> ranges_;
     std::string title_;
     std::string subtitle_;

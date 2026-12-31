@@ -111,7 +111,7 @@ Decoded decode(Kind kind, std::string_view data)
 std::string write_atomic(const std::string &path, std::string_view data)
 {
     const std::string temporary = path + ".tmp";
-    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0)
         return errno_text("open");
     std::size_t written = 0;
@@ -126,6 +126,12 @@ std::string write_atomic(const std::string &path, std::string_view data)
             ::close(fd);
             ::unlink(temporary.c_str());
             return error;
+        }
+        if (result == 0)
+        {
+            ::close(fd);
+            ::unlink(temporary.c_str());
+            return "short write";
         }
         written += static_cast<std::size_t>(result);
     }
@@ -143,14 +149,10 @@ std::string write_atomic(const std::string &path, std::string_view data)
     }
     if (::rename(temporary.c_str(), path.c_str()) != 0)
     {
-        // Some filesystems refuse to replace an existing file.
-        ::unlink(path.c_str());
-        if (::rename(temporary.c_str(), path.c_str()) != 0)
-        {
-            const std::string error = errno_text("rename");
-            ::unlink(temporary.c_str());
-            return error;
-        }
+        // Preserve the last successful save even if replacement fails.
+        const std::string error = errno_text("rename");
+        ::unlink(temporary.c_str());
+        return error;
     }
     return {};
 }

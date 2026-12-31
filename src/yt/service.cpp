@@ -315,6 +315,8 @@ struct Service::Impl
         for (;;)
         {
             std::unique_lock<std::mutex> lock(mutex);
+            // On PS5 timed condition waits can abort libc++. The app tick
+            // retires expired preloads without waking this worker.
             wake.wait(lock, [this]{ return quit || !warm_pending.empty(); });
             if (quit) return;
             std::string id;
@@ -761,7 +763,8 @@ struct Service::Impl
         for (const SavedAccount &account : saved)
             data += account.token + '\t' + clean_field(account.name) + '\t' +
                     clean_field(account.photo) + '\n';
-        (void)hui::save::write_atomic(accounts_path(), data);
+        if (!hui::save::write_atomic(accounts_path(), data).empty())
+            log::line("accounts: failed to save account list");
     }
 
     // Puts the signed-in account in the list (or refreshes its name and
@@ -1611,10 +1614,10 @@ struct Service::Impl
                     video.revision++;
                 }
             }
-            std::unique_lock<std::mutex> guard(mutex);
-            if (wake.wait_for(guard, std::chrono::milliseconds(std::min(1000LL, left_ms)),
-                              [&] { return quit || generation != video_generation; }))
-                return false;
+            // Recheck the real service deadline and cancellation after a short sleep.
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::min(50LL,left_ms)));
+            std::lock_guard<std::mutex> guard(mutex);
+            if (quit || generation != video_generation) return false;
         }
     }
 
@@ -3265,6 +3268,19 @@ void Service::request_channel_tab(int tab_index)
     impl_->job.channel_tab = true;
     impl_->job.channel_tab_index = tab_index;
     impl_->wake.notify_all();
+}
+
+void Service::expire_preload()
+{
+    std::unique_lock<std::mutex> lock(impl_->mutex,std::try_to_lock);
+    if (!lock || impl_->warm_id.empty() || std::chrono::steady_clock::now()<impl_->warm_until)
+        return;
+    impl_->warm_id.clear();
+    auto old_bytes=std::move(impl_->warm_bytes);
+    impl_->warm_bytes={};
+    std::vector<VideoInfo> old_result;
+    old_result.swap(impl_->warm_result);
+    lock.unlock();
 }
 
 void Service::preload_video(std::string id, CodecChoice choice)

@@ -1044,10 +1044,10 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
         if (watching && prefs.focus_preload && !next_preloaded_ && !sleep_at_end_ &&
             (prefs.playback_mode == 0 || prefs.playback_mode == 4) &&
             !(prefs.loop_shorts && texture_height_ > texture_width_) &&
-            left >= 4 && left <= 15 && healthy_s_ > 3 && player_->buffered_s() > .05)
+            left >= 4 && left <= 20 && healthy_s_ > 3 && player_->buffered_s() > .5)
         {
             const auto *next = next_suggestion();
-            if (next && next->video_id.size() == 11 && !next->live && !next->short_form)
+            if (next && next->video_id.size() == 11 && !next->is_playlist() && !next->live && !next->short_form)
             {
                 auto choice = codec_choice();
                 choice.exact_itag = 0;
@@ -1167,6 +1167,7 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
                           player_->clock_s() + player_->buffered_s());
         chrome_.set_live(video_view().info.live_now);
         chrome_.set_playing(!player_->paused() && !ended_);
+        chrome_.set_finished(ended_);
     }
     // Shuffle picks once per video (and again when the section arrives).
     if (settings.playback_mode == 4)
@@ -1238,8 +1239,17 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
     if (chrome_.previewing() && storyboard_for_ == playing_id_ && !storyboard_.empty())
     {
         const yt::StoryboardFrame frame = storyboard_.frame_at(chrome_.preview_time());
+        const auto texture=context_.thumbs.texture(frame.url,4);
+        // Keep the requested sheet first. Look ahead only across a sheet boundary.
+        if(texture && settings.focus_preload && player_->buffered_s()>.5)
+        {
+            const double t=chrome_.preview_time();
+            const auto neighbor=storyboard_.frame_at(std::max(0.,t+(t<player_->clock_s() ? -15. : 15.)));
+            if(!neighbor.url.empty() && neighbor.url!=frame.url)
+                context_.thumbs.texture(neighbor.url,1);
+        }
         chrome_.set_preview(
-            context_.thumbs.texture(frame.url, 4), {frame.u, frame.v, frame.w, frame.h},
+            texture, {frame.u, frame.v, frame.w, frame.h},
             frame.height > 0 ? static_cast<float>(frame.width) / static_cast<float>(frame.height)
                              : 16.0f / 9.0f);
     }
@@ -1692,21 +1702,29 @@ void PlayerScreen::fill_chapter_row()
         {
             ui::CardItem card;
             card.verbatim = true;
-            card.title = chapter.title;
+            card.title = std::to_string(cards.size()+1)+"   "+chapter.title;
             card.subtitle = chapter_time(chapter.start_s);
             card.image_aspect = 16.0f / 9.0f;
             cards.push_back(std::move(card));
         }
         chapters_row_.set_items(std::move(cards));
+        chapter_window_first_=chapter_window_end_=0;
     }
     if (storyboard_.empty() || storyboard_for_ != playing_id_ || chrome_.lift() < 0.01f)
         return;
-    for (std::size_t i = 0; i < chapters_.size(); ++i)
+    const int focus=std::max(0,chapters_row_.focus());
+    const int first=std::max(0,focus-8);
+    const int end=std::min(int(chapters_.size()),focus+9);
+    for(int old=chapter_window_first_;old<chapter_window_end_;++old)
+        if(old<first || old>=end) chapters_row_.item(old).texture=0;
+    chapter_window_first_=first;
+    chapter_window_end_=end;
+    for (int i=first;i<end;++i)
     {
-        ui::CardItem &card = chapters_row_.item(static_cast<int>(i));
+        ui::CardItem &card = chapters_row_.item(i);
         // A moment into the chapter: its first frame is often a title card.
         const yt::StoryboardFrame frame = storyboard_.frame_at(chapters_[i].start_s + 2.0);
-        card.texture = context_.thumbs.texture(frame.url);
+        card.texture = context_.thumbs.texture(frame.url,i==focus ? 4 : 1);
         card.uv = {frame.u, frame.v, frame.w, frame.h};
     }
 }
@@ -2531,7 +2549,7 @@ void PlayerScreen::jump_chapter(int step)
     const yt::Chapter &chapter = chapters_[static_cast<std::size_t>(target)];
     player_->seek(chapter.start_s);
     chrome_.show();
-    context_.toasts.push(ui::StatusKind::info, chapter.title, "Chapter", 2.0f);
+    context_.toasts.push(ui::StatusKind::info, chapter.title, "Chapter "+std::to_string(target+1)+" of "+std::to_string(chapters_.size())+"   ·   "+chapter_time(chapter.start_s), 2.0f);
 }
 
 void PlayerScreen::update_captions()
@@ -3044,6 +3062,42 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
 
     // The controls, and the suggestions row under them when it is open.
     const float lift = chrome_.lift();
+    // Count down over playback without inserting an end-of-video delay.
+    const int mode=context.settings.playback_mode;
+    if(player_ && !ended_ && !player_->paused() && !view.info.live_now && !sleep_at_end_ &&
+       !context.settings.audio_only && !shorts_view() && !in_related_ && !chrome_.previewing() &&
+       chrome_.visibility()<.01f && (mode==0 || mode==4) && !mini && !parked &&
+       !(context.settings.loop_shorts && texture_height_>texture_width_) && context.fonts.semibold.font)
+    {
+        const double left=player_->duration_s()-player_->clock_s();
+        if(left>0 && left<=8 && (sleep_left_s_<=0 || sleep_left_s_>left))
+        {
+            if(const auto *next=next_suggestion())
+            {
+                auto &out=frame.scene;
+                const auto &face=context.fonts.semibold;
+                const auto pink=gfx::Color::rgb(0xff7992);
+                const gfx::Rect panel{1220,66,620,148};
+                out.shadow(panel,28,24,gfx::Color::rgb(0,.35f));
+                out.gradient_rect_h(panel,28,gfx::Color::rgb(0x121321,.96f),gfx::Color::rgb(0x321f32,.95f));
+                float x=1250;
+                if(next->video_id.size()==11 && context.settings.focus_preload)
+                {
+                    const auto tex=context.thumbs.texture("https://i.ytimg.com/vi/"+next->video_id+"/mqdefault.jpg",2);
+                    if(tex)
+                    {
+                        out.image(tex,{1240,86,192,108},gfx::kFullUv,gfx::Color::rgb(0xffffff),16);
+                        x=1454;
+                    }
+                }
+                ui::text(out,face,"UP NEXT   /   "+std::to_string(int(std::ceil(left)))+"s",x,114,21,pink);
+                ui::text(out,face,face.font->fit(next->title.empty() ? "Next video" : next->title,27,1810-x),
+                         x,157,27,gfx::Color::rgb(0xffffff));
+                out.rounded_rect({x,180,1810-x,5},2.5f,gfx::Color::rgb(0xffffff,.2f));
+                out.rounded_rect({x,180,(1810-x)*float(1-left/8),5},2.5f,pink);
+            }
+        }
+    }
     chrome_.draw(canvas, context.fonts, rise());
     if (lift > 0.01f || peek() > 1.0f)
     {

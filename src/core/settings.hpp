@@ -172,6 +172,7 @@ struct Settings
     int video_brightness = 100;
     // Settings > Developer.
     bool performance_monitor = false;
+    bool auto_check_updates = true;
     bool focus_preload = true;
     int shortcut_l3 = 1;
     int shortcut_r3 = 2;

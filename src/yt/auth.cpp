@@ -202,6 +202,7 @@ void clear_error(std::string *error)
 struct Auth::Impl
 {
     std::string token_path;
+    bool pending_adoption=false;
     std::string access_token;
     std::string refresh_token;
     std::string client_id; // the pair this session signs in with (scraped)
@@ -371,11 +372,14 @@ struct Auth::Impl
         return json;
     }
 
-    void persist() const
+    void persist()
     {
         if (token_path.empty() || refresh_token.empty())
             return;
-        (void)hui::save::write_atomic(token_path, token_json());
+        if (hui::save::write_atomic(token_path, token_json()).empty())
+            pending_adoption=false;
+        else
+            std::fprintf(stderr,"TyzenTube: could not persist account session\n");
     }
 };
 
@@ -623,7 +627,7 @@ bool Auth::refresh(std::string *error)
     // the token (RFC 6749 reserves it for the client).
     if (!done && every_grant_refused)
     {
-        if (!impl_->token_path.empty())
+        if (!impl_->pending_adoption && !impl_->token_path.empty())
             std::remove(impl_->token_path.c_str());
         impl_->access_token.clear();
         impl_->refresh_token.clear();
@@ -696,7 +700,8 @@ bool Auth::adopt_token_json(std::string_view json, std::string *error)
     impl_->token_client_id = id;
     impl_->token_client_secret = secret;
     impl_->lookup_client(); // a remembered account: the client it was linked with
-    impl_->persist();
+    // Commit a switched or imported session only after a successful refresh.
+    impl_->pending_adoption=true;
     return true;
 }
 

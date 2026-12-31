@@ -619,6 +619,8 @@ int main()
         stats.add(static_cast<double>(frame_ms));
         auto &perf = application.telemetry();
         perf.push(frame_ms);
+        perf.draw_calls=renderer.last_draw_calls();
+        perf.instances=renderer.last_instances();
         interval_peak = std::max(interval_peak,frame_ms);
         fps_seconds += static_cast<double>(frame_ms) / 1000.0;
         ++fps_frames;
@@ -628,7 +630,7 @@ int main()
             perf.average_ms = static_cast<float>(1000.0 * fps_seconds / fps_frames);
             perf.peak_ms = interval_peak;
             interval_peak = 0;
-            if (application.settings().performance_monitor) {
+            if (application.settings().performance_monitor || application.diagnostics_open()) {
                 size_t used = 0;
                 hui_heap_stats(&used,nullptr,nullptr,nullptr);
                 perf.heap_mib = used >> 20;
@@ -648,6 +650,7 @@ int main()
                          quit_requested ? "quit requested"
                                         : (collect_wait > kCollectSeconds ? "tour window over"
                                                                           : "user request"));
+                application.finish_session();
                 pad.close();
                 sys::quit();
             }

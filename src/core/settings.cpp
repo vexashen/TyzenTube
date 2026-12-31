@@ -118,6 +118,7 @@ constexpr Extra kExtras[] = {
     {103, &Settings::shortcut_touch, nullptr, 0, 5},
     {104, &Settings::shortcut_square, nullptr, 0, 5},
     {100, nullptr, &Settings::performance_monitor, 0, 1},
+    {112, nullptr, &Settings::auto_check_updates, 0, 1},
     {99, nullptr, &Settings::focus_preload, 0, 1},
     {98, &Settings::dim_style, nullptr, 0, 1},
 };

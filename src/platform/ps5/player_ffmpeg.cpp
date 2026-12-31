@@ -399,6 +399,7 @@ class HardwareWorker
             pthread_join(convert_thread_, nullptr);
         for (AVPacket *&packet : packets_)
             av_packet_free(&packet);
+        for (auto *packet : recycled_) av_packet_free(&packet);
         if (sws_ != nullptr)
             sws_freeContext(sws_);
         av_frame_free(&source_);
@@ -442,12 +443,17 @@ class HardwareWorker
     // Takes the packet's data (the packet is left empty).
     void submit(AVPacket *packet)
     {
-        AVPacket *copy = av_packet_alloc();
-        if (copy == nullptr)
-            return;
-        av_packet_move_ref(copy, packet);
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            AVPacket *copy = nullptr;
+            if (!recycled_.empty())
+            {
+                copy = recycled_.back();
+                recycled_.pop_back();
+            }
+            else copy = av_packet_alloc();
+            if (!copy) return;
+            av_packet_move_ref(copy, packet);
             packets_.push_back(copy);
         }
         changed_.notify_all();
@@ -744,9 +750,13 @@ class HardwareWorker
             const std::int64_t took = std::chrono::duration_cast<std::chrono::microseconds>(
                                           std::chrono::steady_clock::now() - start)
                                           .count();
-            av_packet_free(&packet);
+            // Release bitstream references immediately. Only empty packet
+            // headers are retained, bounded to one decode queue.
+            av_packet_unref(packet);
             {
                 std::lock_guard<std::mutex> lock(mutex_);
+                if (recycled_.size()<kPackets) recycled_.push_back(packet);
+                else av_packet_free(&packet);
                 ++timing_.decodes;
                 if (decoded.ok && decoded.picture.address == nullptr)
                     ++timing_.no_picture;
@@ -994,7 +1004,7 @@ class HardwareWorker
     bool quit_ = false;
     bool decoding_ = false;
     bool converting_ = false;
-    std::vector<AVPacket *> packets_;
+    std::vector<AVPacket *> packets_, recycled_;
     std::deque<Decoded> decoded_;
     hui::ShownTimes shown_; // units that show a picture, not yet out
     std::vector<Picture> ready_;
@@ -1203,12 +1213,13 @@ class FfmpegPlayer final : public Player
     std::chrono::steady_clock::time_point priming_since_{};
     BufferPolicy policy_;
     int prime_ms_ = 180;
-    void start_priming(bool seek = false)
+    bool seeded_open_ = false;
+    void start_priming(bool seek = false, bool seeded = false)
     {
         if (sink_ == nullptr || !audio_active_)
             return;
         policy_.dry = policy_.stable = 0;
-        prime_ms_ = policy_.target(live_, seek);
+        prime_ms_ = policy_.target(live_, seek, seeded);
         priming_ = true;
         priming_since_ = std::chrono::steady_clock::now();
         sink_->set_paused(true);
@@ -1458,6 +1469,7 @@ bool FfmpegPlayer::open(const std::string &video_url, const std::string &audio_u
     // Overlap separate VOD audio connection setup with video open. The
     // normal audio open still checks first bytes, errors and deadline.
     policy_ = {};
+    seeded_open_ = false;
     const auto opening_us = now_us();
     if (!live_ && sink && audio_source != video_url &&
         (audio_source.rfind("https://", 0) == 0 || audio_source.rfind("http://", 0) == 0))
@@ -1571,7 +1583,7 @@ bool FfmpegPlayer::open(const std::string &video_url, const std::string &audio_u
     log::line("startup: video open %.1f ms, remaining setup %.1f ms",
               (video_open_us - opening_us) / 1000.0, (now_us() - video_open_us) / 1000.0);
     running_ = true;
-    start_priming();
+    start_priming(false, seeded_open_);
     return true;
 }
 
@@ -1627,7 +1639,8 @@ bool FfmpegPlayer::open_demuxer(Demuxer &demuxer, const std::string &url, bool v
                                                                 &FfmpegPlayer::interrupt_cb, this);
         if (video && video_prefix.matches(url))
         {
-            if (demuxer.range->seed(video_prefix.bytes, video_prefix.total))
+            seeded_open_ = demuxer.range->seed(video_prefix.bytes, video_prefix.total);
+            if (seeded_open_)
                 log::line("startup: reused %zu video bytes", video_prefix.bytes.size());
             video_prefix = {};
         }

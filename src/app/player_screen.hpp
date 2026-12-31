@@ -124,6 +124,7 @@ class PlayerScreen final : public Screen
     // card the storyboard frame of where it starts.
     ui::Carousel chapters_row_;
     bool in_chapters_ = false;
+    int chapter_window_first_=0, chapter_window_end_=0;
     std::uint64_t chapters_row_for_ = 0; // chapters_revision_ the row was built from
     // How far the controls rise for the rows below them.
     // The rows' heading showing under the controls before they are opened.

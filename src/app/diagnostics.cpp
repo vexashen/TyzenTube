@@ -199,14 +199,10 @@ void check_network(Diagnostics::State &state)
         {"Return YouTube Dislike", "https://returnyoutubedislikeapi.com/votes?videoId=dQw4w9WgXcQ",
          0},
         {"Updates (GitHub)",
-         "https://api.github.com/repos/animatian112/ytps5-sponsorblock/releases/latest", 0},
-        {"dpaste.com (log sharing)", "https://dpaste.com/", 0},
-        {"paste.rs (log sharing)", "https://paste.rs/", 0},
-        {"litterbox (log sharing)", "https://litterbox.catbox.moe/", 0},
-        {"0x0.st (log sharing)", "https://0x0.st/", 0},
+         "https://api.github.com/repos/vexashen/TyzenTube/releases/latest", 404},
     };
     // GitHub refuses a request without a User-Agent (403).
-    const std::vector<yt::http::Header> headers = {{"User-Agent", "TubeBlock-PS5"},
+    const std::vector<yt::http::Header> headers = {{"User-Agent", "TyzenTube-PS5"},
                                                    {"Accept", "*/*"}};
     for (const Target &target : kTargets)
     {
@@ -233,19 +229,7 @@ void check_network(Diagnostics::State &state)
         add(state, status, section, target.name, detail);
     }
 
-    // Whether the console lets the app listen (the log's local link).
-    yt::LogShare share;
-    std::string refused;
-    if (share.start(&refused))
-    {
-        add(state, DiagStatus::ok, section, "Local server", "listening at " + share.url());
-        share.stop();
-    }
-    else
-    {
-        add(state, DiagStatus::info, section, "Local server",
-            "not allowed (" + refused + "); the log goes up to a paste site instead");
-    }
+
 }
 
 std::string feed_detail(const yt::FeedPage &page, Clock::time_point start)
@@ -461,7 +445,7 @@ std::uint64_t Diagnostics::revision() const
 
 std::string Diagnostics::report() const
 {
-    std::string text = "TubeBlock diagnostics\n\n";
+    std::string text = "TyzenTube diagnostics\n\n";
     for (const DiagLine &line : lines())
     {
         text += std::string("[") + diag_status_word(line.status) + "] " + line.section + " / " +

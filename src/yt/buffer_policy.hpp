@@ -5,8 +5,8 @@ struct BufferPolicy {
     int level = 0;
     std::int64_t dry = 0, stable = 0;
     bool armed = true;
-    int target(bool live, bool seek) const {
-        return live ? 600 : level == 2 ? 550 : level ? 350 : seek ? 140 : 180;
+    int target(bool live, bool seek, bool seeded = false) const {
+        return live ? 600 : level == 2 ? 550 : level ? 350 : (seek || seeded) ? 140 : 180;
     }
     bool sample(std::int64_t now, bool empty) {
         if (!empty) {

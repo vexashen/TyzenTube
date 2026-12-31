@@ -77,7 +77,10 @@ struct RangeStream::State
     bool stop = false;
     std::uint64_t generation = 0;
     // The ring holds the file bytes [position, position + count).
-    std::vector<std::uint8_t> ring; // sized by the constructor (video or sound)
+    // Only [head,head+count) is readable. Avoid clearing 36 MiB before
+    // starting the first video and audio requests.
+    std::unique_ptr<std::uint8_t[]> ring;
+    std::size_t capacity=0;
     std::int64_t chunk = kAudioChunk;
     // For the rate line: bytes fetched and reads that found the ring empty.
     std::uint64_t fetched = 0;
@@ -97,21 +100,21 @@ struct RangeStream::State
 
     void append(const std::uint8_t *data, std::size_t length)
     {
-        std::size_t tail = (head + count) % ring.size();
+        std::size_t tail = (head + count) % capacity;
         while (length > 0)
         {
-            const std::size_t run = std::min(length, ring.size() - tail);
-            std::memcpy(ring.data() + tail, data, run);
+            const std::size_t run = std::min(length, capacity - tail);
+            std::memcpy(ring.get() + tail, data, run);
             data += run;
             length -= run;
             count += run;
-            tail = (tail + run) % ring.size();
+            tail = (tail + run) % capacity;
         }
     }
 
     void drop(std::size_t length)
     {
-        head = (head + length) % ring.size();
+        head = (head + length) % capacity;
         count -= length;
         position += static_cast<std::int64_t>(length);
     }
@@ -148,7 +151,7 @@ std::size_t on_write(char *data, std::size_t size, std::size_t items, void *opaq
     std::lock_guard<std::mutex> lock(state.mutex);
     if (cancelled(transfer))
         return 0;
-    const std::size_t room = state.ring.size() - state.count;
+    const std::size_t room = state.capacity - state.count;
     const std::size_t take = std::min(length, room);
     state.append(reinterpret_cast<const std::uint8_t *>(data), take);
     transfer.received += take;
@@ -277,7 +280,7 @@ void *worker(void *argument)
                                    const std::int64_t offset = state.fetch_offset();
                                    if (state.size >= 0 && offset >= state.size)
                                        return false;
-                                   const std::size_t room = state.ring.size() - state.count;
+                                   const std::size_t room = state.capacity - state.count;
                                    return static_cast<std::int64_t>(room) >=
                                           std::min<std::int64_t>(
                                               chunk, state.size >= 0 ? state.size - offset : chunk);
@@ -383,7 +386,7 @@ void *worker(void *argument)
             const double seconds = std::chrono::duration<double>(now - rate_since).count();
             yt::log::line("range: %s %.1f MB/s, %.1f of %zu MB ahead, ran dry %d times",
                           state.label.c_str(), static_cast<double>(state.fetched) / seconds / 1e6,
-                          static_cast<double>(state.count) / 1e6, state.ring.size() >> 20,
+                          static_cast<double>(state.count) / 1e6, state.capacity >> 20,
                           state.starved);
             rate_since = now;
             state.fetched = 0;
@@ -396,19 +399,24 @@ void *worker(void *argument)
             chunk = state.chunk;
             continue; // a short or cut transfer resumes where it stopped
         }
-        if (result != CURLE_OK || status >= 400)
+        // An empty 206 before EOF is a stalled transfer, not progress.
+        const bool empty=result==CURLE_OK && status<300 &&
+                         (state.size<0 || from<state.size);
+        if (empty || result != CURLE_OK || status >= 400)
         {
             if (++transient > kTransientRetries)
             {
                 fail(state, status >= 500 ? AVERROR_HTTP_SERVER_ERROR : AVERROR(EIO),
                      status >= 400 ? "Server returned HTTP " + std::to_string(status)
-                                   : std::string(curl_easy_strerror(result)));
+                                   : empty ? std::string("Empty media response") : std::string(curl_easy_strerror(result)));
                 failed = true;
                 continue;
             }
             yt::log::line("range: %s %s (HTTP %ld), retry %d", state.label.c_str(),
-                          curl_easy_strerror(result), status, transient);
-            backoff(300 * transient);
+                          empty ? "empty response" : curl_easy_strerror(result), status, transient);
+            // Recover quickly from a single interrupted connection. Retain
+            // the longer backoff for server errors and rate limiting.
+            backoff(transient==1 && status<400 ? 100 : 300*transient);
         }
     }
     curl_easy_cleanup(easy);
@@ -423,7 +431,8 @@ RangeStream::RangeStream(std::string url, const char *label, Interrupt interrupt
     state_->url = std::move(url);
     state_->label = label != nullptr ? label : "stream";
     const bool video = state_->label == "video";
-    state_->ring.resize(video ? kVideoRingBytes : kAudioRingBytes);
+    state_->capacity=video ? kVideoRingBytes : kAudioRingBytes;
+    state_->ring.reset(new std::uint8_t[state_->capacity]);
     state_->chunk = video ? kVideoChunk : kAudioChunk;
     state_->size = clen_of(state_->url);
 }
@@ -437,7 +446,7 @@ RangeStream::~RangeStream()
 
 bool RangeStream::seed(const std::string &bytes, std::int64_t total)
 {
-    if (started_ || state_->count || bytes.empty() || bytes.size() > state_->ring.size() ||
+    if (started_ || state_->count || bytes.empty() || bytes.size() > state_->capacity ||
         total < static_cast<std::int64_t>(bytes.size()) ||
         (state_->size >= 0 && state_->size != total)) return false;
     state_->size = total;
@@ -510,10 +519,10 @@ int RangeStream::read(std::uint8_t *buffer, int size)
         if (state.count > 0)
         {
             const std::size_t take = std::min(static_cast<std::size_t>(size), state.count);
-            const std::size_t first = std::min(take, state.ring.size() - state.head);
-            std::memcpy(buffer, state.ring.data() + state.head, first);
+            const std::size_t first = std::min(take, state.capacity - state.head);
+            std::memcpy(buffer, state.ring.get() + state.head, first);
             if (take > first)
-                std::memcpy(buffer + first, state.ring.data(), take - first);
+                std::memcpy(buffer + first, state.ring.get(), take - first);
             state.drop(take);
             state.changed.notify_all();
             return static_cast<int>(take);

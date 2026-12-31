@@ -5,13 +5,13 @@ root=Path(__file__).resolve().parents[1]
 meta=json.loads((root/'sce_sys/param.json').read_text())
 tid=meta['titleId']
 app=root/'dist'/tid
-assert tid=='PPSA97425' and meta['contentVersion']=='01.032.001'
+assert tid=='PPSA97425' and meta['contentVersion']=='01.035.000'
 assert meta['applicationCategoryType']==65536
 assert all(x['titleName']=='TyzenTube' for x in meta['localizedParameters'].values() if isinstance(x,dict))
 for name in ('sce_sys/param.json','sce_sys/icon0.png','sce_sys/pic0.dds','sce_sys/pic1.dds','assets/icons/textures.bin','assets/icons/logo.png','assets/icons/cinema.png'):
     assert (app/name).read_bytes()==(root/name).read_bytes(),name
 for name in ('eboot.bin','sce_module/libc.prx'):assert (app/name).is_file()
-archive=root/'dist/TyzenTube-PS5-1.32.1.zip'
+archive=root/'dist/TyzenTube-PS5-1.35.0.zip'
 def files(base):
     return [p for p in sorted(base.rglob('*')) if p.is_file()]
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
@@ -34,6 +34,6 @@ with zipfile.ZipFile(archive) as z:
     assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
     assert all(x.filename.startswith(tid+'/') and (x.external_attr>>16)&511==511 for x in z.infolist())
     b=z.read(tid+'/eboot.bin')
-    assert all(x in b for x in (b'TyzenTube',b'v1.32.1',b'Profile exported',b'Audio visualizer',b'Watch queue'))
+    assert all(x in b for x in (b'TyzenTube',b'v1.35.0',b'Profile exported',b'Audio visualizer',b'Watch queue'))
     assert b'TizenTube' not in b
     print(len(z.namelist()),'files',hashlib.sha256(archive.read_bytes()).hexdigest(),archive)

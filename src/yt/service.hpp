@@ -165,6 +165,7 @@ class Service
     // Switches to one of the channel's tabs by index (see ChannelView::tabs).
     void request_channel_tab(int tab_index);
     // Resolves the streams and opens the player (on the worker).
+    void expire_preload();
     void preload_video(std::string id, CodecChoice choice = {});
     void request_video(std::string video_id, CodecChoice choice);
     void request_close_video();

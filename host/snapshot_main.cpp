@@ -141,7 +141,8 @@ class PreviewPlayer final : public yt::Player
             pixels_=std::move(frame);
             width_=w;
             height_=h;
-            clock_=465;
+            clock_=std::getenv("TYZEN_COUNTDOWN") ? 1537 : 465;
+            paused_=std::getenv("TYZEN_PAUSE")!=nullptr;
             still_=true;
         }
     }

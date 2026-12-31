@@ -315,9 +315,22 @@ Settings App::load_settings(const std::string &data_root)
 {
     Settings settings;
     std::string data;
-    if (save::read_file(data_root + kSettingsFile, &data, 4096))
-        decode_settings(data, &settings);
+    if(data_root.empty()) return settings;
+    const auto path=data_root + kSettingsFile;
+    if(!save::read_file(path,&data,4096) || !decode_settings(data,&settings))
+    {
+        if(save::read_file(path+".previous",&data,4096))
+            decode_settings(data,&settings);
+    }
     return settings;
+}
+
+void App::finish_session()
+{
+    if(!session_marked_) return;
+    if(save_delay_>0) save_settings();
+    std::remove((data_root_+"/running.flag").c_str());
+    session_marked_=false;
 }
 
 void App::start()
@@ -325,6 +338,30 @@ void App::start()
     if (started_)
         return;
     started_ = true;
+    if(!data_root_.empty())
+    {
+        std::string old;
+        const auto flag=data_root_+"/running.flag";
+        interrupted_=save::read_file(flag,&old,32) && old=="running";
+        session_marked_=save::write_atomic(flag,"running").empty();
+        const auto path=data_root_+kSettingsFile;
+        Settings check;
+        if(!save::read_file(path,&old,4096) || !decode_settings(old,&check))
+        {
+            if(save::read_file(path+".previous",&old,4096) && decode_settings(old,&check))
+            {
+                recovered_settings_=true;
+                save::write_atomic(path,encode_settings(check));
+                toasts_.push(ui::StatusKind::info,"Settings restored","Loaded the previous valid save");
+            }
+        }
+        else if(encode_settings(check)!=old)
+        {
+            // Migrate only known, decodable keys. Keep a rollback copy.
+            if(save::write_atomic(path+".previous",old).empty())
+                save::write_atomic(path,encode_settings(check));
+        }
+    }
     // The region and filters before the first request, so Home is not
     // asked for twice (once more when they arrive).
     service_.set_preferences(preferences());
@@ -349,8 +386,7 @@ void App::start()
         if (save::read_file(kParamJson, &param) && is_game_category(param))
             update_check_set_asset_name("PPSA97425-games.zip");
     }
-    // Manual updates only. The upstream check is disabled.
-    yt::update::check();
+    if(interrupted_) release_delay_=30.f;
 }
 
 void App::set_version(std::string version)
@@ -416,6 +452,14 @@ void App::read_personal()
     std::string bytes;
     if(!data_root_.empty() && save::read_file(personal_path(),&bytes,65536) &&
        unpack_profile(bytes,settings_,context_.personal)) return;
+    if(!data_root_.empty() && save::read_file(personal_path()+".previous",&bytes,65536) &&
+       unpack_profile(bytes,settings_,context_.personal))
+    {
+        recovered_settings_=true;
+        save::write_atomic(personal_path(),bytes);
+        toasts_.push(ui::StatusKind::info,"Profile restored","Loaded your previous preferences");
+        return;
+    }
     if(profile_key_.empty()){
         load_pins();
         std::erase_if(context_.personal.favorites,[](const auto &v){
@@ -427,6 +471,7 @@ void App::read_personal()
         if(decode_settings(bytes,&legacy)){
             // Legacy viewing files did not contain theme or sidebar choices.
             copy_legacy(settings_,legacy);
+            store_profile();
         }
     }
 }
@@ -434,7 +479,18 @@ void App::read_personal()
 void App::store_profile()
 {
     if(profile_key_.empty()) copy_viewing(guest_view_,settings_);
-    if(!data_root_.empty() && !save::write_atomic(personal_path(),pack_profile(settings_,context_.personal)).empty())
+    if(data_root_.empty()) return;
+    const auto path=personal_path();
+    const auto next=pack_profile(settings_,context_.personal);
+    std::string prior;
+    if(save::read_file(path,&prior,65536))
+    {
+        if(prior==next) return;
+        auto settings=settings_;
+        Personal personal;
+        if(unpack_profile(prior,settings,personal)) save::write_atomic(path+".previous",prior);
+    }
+    if(!save::write_atomic(path,next).empty())
         toasts_.push(ui::StatusKind::warning,"Profile could not be saved",{},2.f);
 }
 
@@ -562,6 +618,10 @@ void App::save_settings()
     auto shared=settings_;
     copy_viewing(shared,guest_view_);
     const std::string path = data_root_ + kSettingsFile;
+    std::string prior;
+    Settings valid;
+    if(save::read_file(path,&prior,4096) && decode_settings(prior,&valid) && prior!=encode_settings(shared))
+        save::write_atomic(path+".previous",prior);
     std::string failure = save::write_atomic(path, encode_settings(shared));
     if (failure.empty())
         return;
@@ -633,7 +693,8 @@ ui::Notification App::update_note(const yt::update::Snapshot &snapshot) const
         if (!notes.empty())
             body += "\n" + notes;
         note.body = std::move(body);
-        note.actions = {"Update now", "Later"};
+        note.body += "\nDownload the TyzenTube PS5 ZIP from GitHub Releases.";
+        note.actions = {"Dismiss"};
         note.closable = true;
         break;
     }
@@ -697,6 +758,8 @@ void App::pump_update_card()
     {
     case yt::update::State::available:
     case yt::update::State::failed:
+        // A failed background check belongs in Settings, never over playback.
+        if (snapshot.state==yt::update::State::failed && !update_installing_) break;
         if (update_dismissed_)
         {
             dismiss_update_card();
@@ -754,17 +817,7 @@ void App::on_update_action(int id, int action)
     switch (update_state_)
     {
     case yt::update::State::available:
-        if (action == 0)
-        {
-            update_installing_ = true;
-            // Nothing to install: refresh the card instead of leaving it gone.
-            if (!yt::update::install())
-                update_forced_ = true;
-        }
-        else
-        {
-            update_dismissed_ = true; // "Later": gone for this session
-        }
+        update_dismissed_=true;
         break;
     case yt::update::State::downloading:
         if (action == 0)
@@ -1862,8 +1915,8 @@ void App::open_diagnostics()
 
 void App::handle_diagnostics(const InputFrame &input)
 {
-    // The pass is over: its report goes up, and its address becomes a code.
-    if (!diagnostics_.running() && !diag_uploading_ && diag_url_.empty() && diag_error_.empty())
+    // Sharing requires an explicit Triangle press.
+    if (input.is_pressed(Action::north) && !diagnostics_.running() && !diag_uploading_ && diag_url_.empty() && diag_error_.empty())
     {
         diag_share_.upload_text(diagnostics_.report());
         diag_uploading_ = true;
@@ -1938,7 +1991,28 @@ void App::draw_diagnostics(ui::Canvas &canvas) const
     const float qr_y = box.y + 130.0f;
     const float qr_side = 460.0f;
     const float tw = 460.0f;
-    if (diag_texture_ != 0)
+    if (!diag_uploading_ && diag_texture_==0 && diag_error_.empty())
+    {
+        list.gradient_rect({qr_x-14,qr_y-20,486,625},28,gfx::Color::rgb(0x302035),gfx::Color::rgb(0x131320));
+        ui::text(list,fonts_.semibold,"SYSTEM HEALTH",qr_x+18,qr_y+32,23,gfx::Color::rgb(0xff839c));
+        float y=qr_y+92;
+        auto metric=[&](const std::string &key,const std::string &value){
+            ui::text(list,fonts_.regular,key,qr_x+18,y,22,gfx::Color::rgb(0xc2bed0));
+            ui::text(list,fonts_.semibold,value,qr_x+444,y,22,gfx::Color::rgb(0xffffff),gfx::Align::right);
+            y+=52;
+        };
+        metric("Frame rate",std::to_string(int(telemetry_.fps+.5f))+" fps");
+        metric("Frame time",std::to_string(int(telemetry_.average_ms+.5f))+" ms");
+        metric("Heap",telemetry_.heap_mib ? std::to_string(telemetry_.heap_mib)+" MiB" : "Unavailable");
+        metric("Draw calls",std::to_string(telemetry_.draw_calls));
+        metric("Session",std::to_string(int(telemetry_.uptime/60))+" min");
+        metric("Account",service_.signed_in() ? "Signed in" : "Guest");
+        metric("Previous exit",interrupted_ ? "Interrupted" : "No marker");
+        metric("Settings",recovered_settings_ ? "Recovered" : "Normal");
+        metric("Session marker",session_marked_ ? "Saved" : "Unavailable");
+        ui::text(list,fonts_.regular,"Triangle uploads the report for QR sharing",qr_x+18,y+18,19,gfx::Color::rgb(0xffabb9));
+    }
+    else if (diag_texture_ != 0)
     {
         list.rounded_rect({qr_x, qr_y, qr_side, qr_side}, 16.0f, gfx::Color::rgb(0xffffff));
         list.image(diag_texture_, {qr_x + 20.0f, qr_y + 20.0f, qr_side - 40.0f, qr_side - 40.0f},
@@ -2247,6 +2321,18 @@ const InputFrame &App::gate_input(const InputFrame &input, float dt)
 void App::update(const InputFrame &raw_input, float dt)
 {
     static_cast<HomeScreen&>(*screens_[kHomeScreen]).full_home(current_==kHomeScreen);
+    if(started_ && release_delay_>0 && current_!=kPlayerScreen && !data_root_.empty())
+    {
+        release_delay_-=dt;
+        if(release_delay_<=0 && settings_.auto_check_updates &&
+           yt::update::snapshot().state==yt::update::State::idle) yt::update::check();
+    }
+    preload_check_+=dt;
+    if(preload_check_>=1.f)
+    {
+        preload_check_=0;
+        service_.expire_preload();
+    }
     tab_enter_ = std::max(0.f, tab_enter_ - dt);
     feedback_.clear();
     gfx::set_screen_size(static_cast<float>(settings_.screen_size) / 100.0f);

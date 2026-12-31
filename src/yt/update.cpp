@@ -2,7 +2,7 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The release lives in the project's own GitHub repository (haesele/ytps5): the newest
+// The release lives in the project's own GitHub repository (vexashen/TyzenTube): the newest
 // release is the source of truth, its asset PPSA97425.zip is the payload and the tag is
 // the content version the app compares against (see src/update/update_check.{h,c}).
 //
@@ -26,6 +26,7 @@
 
 #include "update/self_update.h"
 #include "update/update_check.h"
+#include <thread>
 
 #include "yt/log.hpp"
 
@@ -134,7 +135,12 @@ void stop_worker_at_exit()
     g.wake.notify_all();
     // A job in flight is finished first; the helper does the real file work, so waiting a
     // moment for the park loop to notice is enough and never blocks the console's quit.
-    g.done.wait_for(lock, std::chrono::milliseconds(250), [] { return g.worker_exited; });
+    for(int i=0;i<25 && !g.worker_exited;++i)
+    {
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        lock.lock();
+    }
 }
 
 void start_worker_locked()
@@ -426,7 +432,7 @@ void set_current_version(std::string version)
 
 void check()
 {
-    return; // Local fork. Never fetch the upstream app as an update.
+    // Release notifications only. The packaged app has no installer helper.
     std::lock_guard<std::mutex> lock(g.mutex);
     // One job at a time, and never over a staged update.
     if (g.pending != Job::none || g.worker_busy || g.engine_live)
@@ -508,7 +514,15 @@ bool is_newer(std::string_view candidate, std::string_view current)
 {
     // Both are content versions (NN.NNN.NNN), compared as three numbers by the same reader
     // the helper uses; a tag that isn't one is not comparable and never newer.
-    const std::string left(candidate);
+    std::string left(candidate);
+    unsigned a=0,b=0,c=0;
+    int used=0;
+    if(left.find_first_not_of("0123456789.")!=std::string::npos ||
+       std::sscanf(left.c_str(),"%2u.%3u.%3u%n",&a,&b,&c,&used)!=3 ||
+       used!=int(left.size())) return false;
+    char normalized[16];
+    std::snprintf(normalized,sizeof(normalized),"%02u.%03u.%03u",a,b,c);
+    left=normalized;
     const std::string right(current);
     int comparable = 0;
     const int order = update_check_version_compare(left.c_str(), right.c_str(), &comparable);

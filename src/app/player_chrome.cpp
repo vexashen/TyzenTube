@@ -820,6 +820,9 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
     gfx::DrawList &list = canvas.list;
     list.push_opacity(a);
 
+    const bool paused=!playing_ && !finished_ && !previewing();
+    if(paused)
+        list.gradient_rect_h({0,0,1920,1080},0,gfx::Color::rgb(0x070817,.44f),gfx::Color::rgb(0x101220,.08f));
     const float top = 262.f-rise;
     const auto shade = gfx::Color::rgb(0x080811);
     list.gradient_rect({0,top,1920,360},0,shade.with_alpha(0),shade.with_alpha(.76f));
@@ -827,7 +830,11 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
     if (!previewing())
     {
         list.rounded_rect({kLeft,487-rise,7,23},3,kRed);
-        ui::text(list,fonts.semibold,live_ ? "LIVE" : "NOW PLAYING",kLeft+22,507-rise,22,kRed);
+        const std::string status=finished_ ? "FINISHED" : paused ? "PAUSED" : live_ ? "LIVE" : "NOW PLAYING";
+        ui::text(list,fonts.semibold,status,kLeft+22,507-rise,22,kRed);
+        if(paused && !live_ && duration_>0)
+            ui::text(list,fonts.semibold,std::to_string(int(100*std::clamp(position_/duration_,0.,1.)))+"% watched",
+                     kLeft+146,507-rise,22,kInk);
     }
 
     // Title, large and light, and the channel line under it.
@@ -992,15 +999,15 @@ void PlayerChrome::draw(ui::Canvas &canvas, const ui::Fonts &fonts, float rise) 
         const float x =
             std::clamp(track.x + track.w * played - w * 0.5f, track.x, track.x + track.w - w);
         const gfx::Rect box{x, track.y - h - 70.0f, w, h};
-        list.rounded_rect({box.x - 4.0f, box.y - 4.0f, box.w + 8.0f, box.h + 8.0f}, 8.0f,
+        list.rounded_rect({box.x - 4.0f, box.y - 4.0f, box.w + 8.0f, box.h + 8.0f}, 21.0f,
                           gfx::Color::rgb(0xffffff));
-        list.image(preview_texture_, box, preview_uv_, gfx::Color::rgb(0xffffff), 6.0f);
+        list.image(preview_texture_, box, preview_uv_, gfx::Color::rgb(0xffffff), 17.0f);
         if (fonts.semibold.font != nullptr)
         {
             const std::string at = clock_text(seek_target_);
             const float tw = fonts.semibold.measure(at, 26.0f) + 24.0f;
             const gfx::Rect pill{box.cx() - tw * 0.5f, box.y + box.h - 40.0f, tw, 34.0f};
-            list.rounded_rect(pill, 6.0f, gfx::Color::rgb(0x000000, 0.75f));
+            list.rounded_rect(pill, 17.0f, gfx::Color::rgb(0x000000, 0.75f));
             ui::text(list, fonts.semibold, at, pill.cx(), pill.cy() + 9.0f, 26.0f, kInk,
                      gfx::Align::center);
         }

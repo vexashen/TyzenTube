@@ -94,6 +94,8 @@ class App
     }
     // Starts the first feed request once the app is on screen.
     void start();
+    void finish_session();
+    bool diagnostics_open() const { return diag_open_; }
     void set_version(std::string version);
 
     // ---- the tour (host snapshots and console validation) ----
@@ -177,6 +179,7 @@ class App
     std::unique_ptr<ThumbCache> thumbs_;
     // Settings > User interface > Layout > Glow: the focused video's picture
     // behind the page (and its title above the rows).
+    float preload_check_=0;
     yt::FocusPreload preload_;
     GlowBackdrop glow_;
     bool glow_shown_ = false;
@@ -329,6 +332,8 @@ class App
     bool settings_changed_ = true;
     float save_delay_ = 0.0f;
     float clock_ = 0.0f;
+    bool interrupted_=false, session_marked_=false, recovered_settings_=false;
+    float release_delay_=12.f;
     bool started_ = false;
     bool was_signed_in_ = false; // a fresh sign-in reloads the home feed
 

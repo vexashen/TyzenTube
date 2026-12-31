@@ -458,6 +458,8 @@ SettingsScreen::SettingsScreen(Context &context) : context_(context)
 
     // ---- General ----
     ui::Form &general = add_tile("General", Icon::general);
+    add_flag(general,"Check GitHub for updates",&S::auto_check_updates,
+             "Check TyzenTube releases after launch. Install updates manually.");
     {
         std::vector<int> values;
         std::vector<std::string> labels;
@@ -633,9 +635,8 @@ SettingsScreen::SettingsScreen(Context &context) : context_(context)
               "2: the decoder starts the next picture before the last is out (untested on this "
               "console; 1 if a video will not play). Applies to the next video");
     dev.add_header("Diagnostics");
-    dev.add_action(kRunDiagnostics, "Run diagnostics").description =
-        "Checks the console, the network, YouTube and log sharing, then shows a QR code of the "
-        "report for your phone";
+    dev.add_action(kRunDiagnostics, "System health and diagnostics").description =
+        "View live system metrics and network tests. Triangle uploads the report for sharing.";
     add_flag(dev, "Show log on screen", &S::dev_log,
              "The log's last lines on the player and on an empty Home");
     dev.add_action(kDevClearCache, "Clear saved feeds").description =
@@ -943,15 +944,9 @@ void SettingsScreen::rebuild_updates()
     default:
         break;
     }
-    ui::FormRow &check = form->add_action(kCheckUpdates, "Manual updates");
-    check.text = status + " (offline)";
-    check.description = "Use a TyzenTube PS5 build for this title";
-    if (snapshot.state == State::available)
-    {
-        ui::FormRow &install = form->add_action(kInstallUpdate, "Install update");
-        install.text = snapshot.latest_version;
-        install.description = "Downloads it; the app closes and starts the new version";
-    }
+    ui::FormRow &check = form->add_action(kCheckUpdates, "Check GitHub releases");
+    check.text=status;
+    check.description="Install the PS5 ZIP from github.com/vexashen/TyzenTube/releases";
     const bool newer = snapshot.state == State::available || snapshot.state == State::downloading ||
                        snapshot.state == State::staged;
     form->add_header(snapshot.latest_version.empty()
@@ -1259,8 +1254,9 @@ void SettingsScreen::activate(int id)
     if (id == kCheckUpdates)
     {
         // The check runs in the background; update() reports how it settled.
-        context_.toasts.push(ui::StatusKind::info, "Manual updates", "Install a new TyzenTube PS5 build from your launcher.");
+        update_watching_=true;
         update_watch_revision_ = yt::update::revision();
+        yt::update::check();
         return;
     }
     if (id != kSignOut)
@@ -1564,7 +1560,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.32.1");
+            return std::string("TyzenTube   v1.35.0");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);
