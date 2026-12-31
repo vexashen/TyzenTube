@@ -371,22 +371,29 @@ void HomeScreen::draw(const Context &context, Frame &frame) const
     {
         auto &list=frame.scene;
         const auto &font=context.fonts.semibold;
+        // Keep the bar stationary as focus moves between cards and shortcuts.
+        constexpr float inset=28.f, radius=4.f, gap=14.f, spacing=8.f;
+        constexpr float marker=2*radius+gap;
+        const auto pill_width=[&](const auto &link) {
+            return std::min(190.f,font.measure(link.label,24))+
+                   (link.row>=0 ? 2*inset+marker : 68.f);
+        };
         float width=0;
-        for(const auto &link:links_) width+=std::min(190.f,font.measure(link.label,24))+76;
+        for(const auto &link:links_) width+=pill_width(link)+spacing;
         float x=kContentX+(kContentW-width)/2;
         list.rounded_rect({x-8,426,width+16,78},39,gfx::Color::rgb(0x090914,.78f));
         for(int i=0;i<int(links_.size());++i)
         {
             const auto &link=links_[i];
-            float w=std::min(190.f,font.measure(link.label,24))+68;
+            const float w=pill_width(link);
             bool selected=quick_ && i==pick_;
             bool current=!quick_ && link.row==rows_.active_row();
             if(selected || current)
                 list.rounded_rect({x,434,w,62},31,gfx::Color::rgb(selected ? 0xfff5f7 : 0x452331));
-            if(current) list.circle(x+18,465,4,gfx::Color::rgb(0xff5175));
-            ui::text(list,font,font.font->fit(link.label,24,190),x+w/2,473,24,
+            if(current) list.circle(x+inset+radius,465,radius,gfx::Color::rgb(0xff5175));
+            ui::text(list,font,font.font->fit(link.label,24,190),x+w/2+(current ? marker/2 : 0.f),473,24,
                      gfx::Color::rgb(selected ? 0x15141d : 0xfaf8ff),gfx::Align::center);
-            x+=w+8;
+            x+=w+spacing;
         }
     }
     if (use_rows_)

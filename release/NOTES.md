@@ -1,5 +1,6 @@
-# TyzenTube 1.32.0 · Discovery and personalization
+# TyzenTube 1.32.1 · Discovery and personalization
 
+- Home shortcuts now center the active dot and label together with equal left and right padding.
 - Rounded thumbnails and soft shadows in Glow. The rounded card preference also applies to Glow.
 - Home uses a six-zone horizontal color blur sampled on the thumbnail worker. Pure black retains its original backdrop.
 - Full-width channel banners, loading placeholders and a dedicated empty channel message.
