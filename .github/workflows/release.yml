@@ -67,5 +67,6 @@ jobs:
             echo "Release already exists"
             exit 1
           fi
+          echo "9086528c0db60f112717d7bef54d783766d054e7a4ef73a6e11d5f3e17fbe216  PPSA97425.zip" | sha256sum -c -
           gh release create "$TAG" "PPSA97425.zip" -R "$GITHUB_REPOSITORY" --target "$TARGET" --title "TyzenTube ${TAG#v}" --notes-file NOTES.md
 
