@@ -43,6 +43,7 @@ class ThumbCache
     void set_disk_cache(const std::string &directory);
     // Drops the oldest half of the pictures kept on disk, now: the app's
     // storage was found full.
+    bool purge_disk_cache();
     void make_room();
     // width / height of a loaded image, 0 while it is not loaded.
     std::array<unsigned,6> wash(const std::string &url) const;

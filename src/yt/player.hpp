@@ -99,6 +99,10 @@ class Player
     // Seconds of undecoded video ahead of the clock (0 while buffering).
     virtual const char *decoder_name() const { return "Preview"; }
     virtual double buffered_s() const = 0;
+    virtual double download_ahead_s() const { return -1; }
+    virtual int last_seek_ms() const { return -1; }
+    virtual int audio_restarts() const { return 0; }
+    virtual int audio_buffer_ms() const { return -1; }
     virtual bool ended() const = 0;
     virtual const std::string &error() const = 0;
     // How the decoder keeps up: frames dropped for arriving late so far, and

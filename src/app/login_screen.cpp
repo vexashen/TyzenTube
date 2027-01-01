@@ -4,6 +4,7 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ui/prompts.hpp"
 #include "app/login_screen.hpp"
 
 #include "app/theme.hpp"
@@ -177,7 +178,7 @@ void LoginScreen::draw(const Context &context, Frame &frame) const
             : "Could not link your account. Check your connection and try again.";
         ui::text(canvas.list, context.fonts.regular, context.fonts.regular.font->fit(error,24,790), kColumnX, y, 24.0f,
                  youtube_theme().danger);
-        ui::text(canvas.list, context.fonts.regular, "Square   Get a new code", kColumnX, y + 36.0f, 22.0f,
+        ui::prompts(canvas.list, context.fonts.regular, false, {{ui::ActionKey::square,"Get a new code"}}, kColumnX, y + 36.0f, 22.0f,
                  kMuted);
     }
 }

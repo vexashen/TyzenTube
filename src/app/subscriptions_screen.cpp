@@ -2,6 +2,7 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ui/prompts.hpp"
 #include "app/subscriptions_screen.hpp"
 
 #include "yt/feed_age.hpp"
@@ -304,8 +305,8 @@ void SubscriptionsScreen::draw(const Context &context, Frame &frame) const
     {
         const float y = grid_top()-32.f;
         ui::text(canvas.list,context.fonts.semibold,"History",kContentX,y,25.f,gfx::Color::rgb(0xffffff));
-        ui::text(canvas.list,context.fonts.regular,
-                 std::to_string(subs_.items().size())+" loaded    /    Triangle   Next unfinished",
+        ui::prompts(canvas.list,context.fonts.regular,false,
+                 {{ui::ActionKey::none,std::to_string(subs_.items().size())+" loaded"},{ui::ActionKey::triangle,"Next unfinished"}},
                  kContentX+kContentW-(glow_layout(context.settings) ? 0.f : 320.f),y,22.f,gfx::Color::rgb(0xd0d0da),gfx::Align::right);
     }
     subs_.draw(canvas, context);

@@ -22,7 +22,16 @@ int main(int argc,char** argv){
     };
     constexpr int size=9*1024*1024+121;
     check(0,size);
+    assert(s.available()==0);
     assert(s.read(buf,1)<0);
+    // The fixture checks for requests starting in the last 64 KiB. These
+    // backwards jumps must reuse consumed bytes, even after ring wrap.
+    for(int i=1;i<=16;++i){
+        int at=size-i*4096;
+        assert(s.seek(at,SEEK_SET)==at);
+        assert(s.available()==static_cast<std::size_t>(size-at));
+        check(at,size);
+    }
     assert(s.seek(50001,SEEK_SET)==50001);
     check(50001,200000);
     hui::ps5::RangeStream bad(url+"/empty","audio",nullptr,nullptr);

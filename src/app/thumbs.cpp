@@ -169,7 +169,7 @@ struct ThumbCache::Impl
     std::deque<Job> work;
     bool quiet = false;
     int parallel = 2;
-    bool maintenance = false;
+    bool maintenance = false, purge = false;
     int active = 0;       // downloads running on the workers
     std::string disk_dir; // empty: no disk copies
     int disk_writes = 0;
@@ -197,9 +197,11 @@ struct ThumbCache::Impl
                 if (maintenance)
                 {
                     maintenance = false;
+                    const bool all = purge;
+                    purge = false;
                     auto folder = disk_dir;
                     lock.unlock();
-                    if (!folder.empty()) prune_disk(folder);
+                    if (!folder.empty()) prune_disk(folder, false, all);
                     continue;
                 }
                 ++active;
@@ -318,7 +320,7 @@ struct ThumbCache::Impl
 
     // Oldest pictures first, until the cache is under both limits again
     // (half of them, with half: the disk was found full).
-    static void prune_disk(const std::string &directory, bool half = false)
+    static void prune_disk(const std::string &directory, bool half = false, bool all = false)
     {
         struct Entry
         {
@@ -330,6 +332,8 @@ struct ThumbCache::Impl
         long long total = 0;
         for (const std::string &name : hui::save::list_files(directory))
         {
+            if (name.size()!=20 || !name.ends_with(".img") ||
+                name.find_first_not_of("0123456789abcdef")!=16) continue;
             const std::string path = directory + "/" + name;
             struct stat info
             {
@@ -340,10 +344,10 @@ struct ThumbCache::Impl
                                static_cast<long long>(info.st_mtime)});
             total += static_cast<long long>(info.st_size);
         }
-        if (!half && entries.size() <= kDiskFiles && total <= kDiskBytes)
+        if (!all && !half && entries.size() <= kDiskFiles && total <= kDiskBytes)
             return;
-        const std::size_t keep_files = half ? entries.size() / 2 : kDiskFiles * 3 / 4;
-        const long long keep_bytes = half ? total / 2 : kDiskBytes * 3 / 4;
+        const std::size_t keep_files = all ? 0 : half ? entries.size() / 2 : kDiskFiles * 3 / 4;
+        const long long keep_bytes = all ? 0 : half ? total / 2 : kDiskBytes * 3 / 4;
         std::sort(entries.begin(), entries.end(),
                   [](const Entry &a, const Entry &b) { return a.when < b.when; });
         std::size_t count = entries.size();
@@ -453,6 +457,15 @@ void ThumbCache::set_disk_cache(const std::string &directory)
     impl_->disk_dir = directory;
 }
 
+bool ThumbCache::purge_disk_cache()
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (impl_->disk_dir.empty()) return false;
+    impl_->purge = impl_->maintenance = true;
+    impl_->wake.notify_one();
+    return true;
+}
+
 void ThumbCache::make_room()
 {
     std::string directory;
@@ -531,22 +544,22 @@ void ThumbCache::pump(bool interactive)
         const int cap = busy ? 2 : kWorkers;
         const bool expand = cap > impl_->parallel;
         impl_->parallel = cap;
-        // Promote the most recently focused result without increasing the upload budget.
-        if (impl_->ready.size() > 1)
-        {
-            auto best = impl_->ready.begin();
-            ThumbRequest highest{};
-            for (auto it = best; it != impl_->ready.end(); ++it)
-            {
-                const auto req = impl_->in_flight.find(it->key);
-                if (req != impl_->in_flight.end() && highest < req->second)
-                {
-                    highest = req->second;
-                    best = it;
-                }
-            }
-            if (best != impl_->ready.begin()) std::iter_swap(best,impl_->ready.begin());
+        // A decoded image can finish after its shelf disappears. Release it
+        // before spending GPU bandwidth, and prioritize the entire upload batch.
+        const auto stale = interactive ? 24u : kStaleFrames;
+        auto &queue = impl_->ready;
+        const auto before = queue.size();
+        for (auto it=queue.begin(); it!=queue.end();) {
+            auto req=impl_->in_flight.find(it->key);
+            if (req==impl_->in_flight.end() || impl_->frame-req->second.frame>stale) {
+                if (req!=impl_->in_flight.end()) impl_->in_flight.erase(req);
+                it=queue.erase(it);
+            } else ++it;
         }
+        if (queue.size()!=before) impl_->wake.notify_all();
+        std::sort(queue.begin(),queue.end(),[&](const auto &a,const auto &b) {
+            return impl_->in_flight.find(b.key)->second < impl_->in_flight.find(a.key)->second;
+        });
         UploadBudget budget(busy);
         std::size_t take = 0;
         while (take < impl_->ready.size() && budget.take(impl_->ready[take].rgba.size())) ++take;
@@ -562,7 +575,7 @@ void ThumbCache::pump(bool interactive)
         {
             const auto found = impl_->in_flight.find(job->url);
             const std::uint64_t asked = found != impl_->in_flight.end() ? found->second.frame : 0;
-            if (now - asked > kStaleFrames)
+            if (now - asked > stale)
             {
                 impl_->in_flight.erase(job->url);
                 job = impl_->work.erase(job);

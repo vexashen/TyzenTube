@@ -2,6 +2,8 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ui/prompts.hpp"
+#include "app/thumbs.hpp"
 #include "app/settings_screen.hpp"
 
 #include "yt/lounge.hpp"
@@ -116,6 +118,7 @@ enum : int
     kRunDiagnostics,
     kRestoreSettings,
     kRemoteNewCode,
+    kDevClearThumbs,
     kDevClearCache,
     kDevHardwareNote,
     kDevClearSearches,
@@ -655,6 +658,8 @@ SettingsScreen::SettingsScreen(Context &context) : context_(context)
         "View live system metrics and network tests. Triangle uploads the report for sharing.";
     add_flag(dev, "Show log on screen", &S::dev_log,
              "The log's last lines on the player and on an empty Home");
+    dev.add_action(kDevClearThumbs, "Clear saved thumbnails").description =
+        "Remove cached images from disk. Accounts, settings and history stay.";
     dev.add_action(kDevClearCache, "Clear saved feeds").description =
         "Home, Subscriptions and History load fresh at the next start";
     dev.add_action(kDevClearSearches, "Clear search history").description =
@@ -1165,6 +1170,13 @@ void SettingsScreen::activate(int id)
         context_.nav.run_diagnostics = true;
         return;
     }
+    if (id == kDevClearThumbs)
+    {
+        const bool queued = context_.thumbs.purge_disk_cache();
+        context_.toasts.push(ui::StatusKind::info, queued ? "Clearing saved thumbnails" :
+                            "Thumbnail storage is unavailable", {}, 2.0f);
+        return;
+    }
     if (id == kDevClearCache)
     {
         context_.service.clear_feed_cache();
@@ -1577,7 +1589,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         const auto raw=yt::update::snapshot().current_version;
         unsigned major=0,minor=0,patch=0;
         if (std::sscanf(raw.c_str(),"%u.%u.%u",&major,&minor,&patch)!=3)
-            return std::string("TyzenTube   v1.36.4");
+            return std::string("TyzenTube   v1.38.0");
         return "TyzenTube   v"+std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);
     }();
     const auto coral = gfx::Color::rgb(0xff6176);
@@ -1608,7 +1620,7 @@ void SettingsScreen::draw(const Context &context, Frame &frame) const
         credit(703,"Community services","SponsorBlock by Ajay Ramachandran (data CC BY-NC-SA 4.0), DeArrow and Return YouTube Dislike");
         credit(809,"Artwork and typography","Twemoji (CC BY 4.0), Inter, Google Sans Flex and Noto Sans");
         ui::text(list,f.regular,"Full credits and licenses are in the app’s notices folder.",722,925,23,muted);
-        ui::text(list,f.semibold,context.settings.swap_confirm ? "Cross   Back to Settings" : "Circle   Back to Settings",
+        ui::prompts(list,f.semibold,context.settings.swap_confirm,{{ui::ActionKey::back,"Back to Settings"}},
                  160,1004,24,white);
         return;
     }

@@ -1,12 +1,19 @@
 #pragma once
 #include <cstdint>
 namespace yt {
+inline double downloaded_seconds(std::uint64_t bytes, std::int64_t bits_per_second) {
+    return bits_per_second > 0 ? 8.0 * bytes / bits_per_second : -1.0;
+}
 struct BufferPolicy {
+    int initial_ms(bool live, bool seek, bool seeded, double ahead) const {
+        if (level || live || ahead < 1.5) return target(live,seek,seeded);
+        return seek || seeded ? 90 : 120;
+    }
     int level = 0;
     std::int64_t dry = 0, stable = 0;
     bool armed = true;
     int target(bool live, bool seek, bool seeded = false) const {
-        return live ? 600 : level == 2 ? 550 : level ? 350 : (seek || seeded) ? 140 : 180;
+        return live ? 600 : level == 2 ? 550 : level ? 350 : seek ? 140 : seeded ? 110 : 180;
     }
     bool sample(std::int64_t now, bool empty) {
         if (!empty) {
@@ -24,6 +31,24 @@ struct BufferPolicy {
         return true;
     }
 };
+// Only sound actually accepted by the sink earns another recovery window.
+// A jump in media timestamps must never re-arm a failed read by itself.
+struct AudioRecovery {
+    int attempts = 0;
+    std::uint64_t frames = 0;
+    bool retry() {
+        if (attempts >= 12) return false;
+        ++attempts;
+        frames = 0;
+        return true;
+    }
+    void wrote(std::uint64_t count, unsigned rate) {
+        if (attempts && (frames += count) >= 30ULL*rate) *this = {};
+    }
+};
+inline bool sound_first(bool live, std::uint64_t queued, unsigned rate) {
+    return !live && queued < rate/10;
+}
 struct FreezeGuard {
     float stalled_s = 0;
     double last = 0;

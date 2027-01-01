@@ -77,7 +77,7 @@ struct RangeStream::State
     bool stop = false;
     std::uint64_t generation = 0;
     // The ring holds the file bytes [position, position + count).
-    // Only [head,head+count) is readable. Avoid clearing 36 MiB before
+    // Keep consumed bytes until overwritten. Avoid clearing 36 MiB before
     // starting the first video and audio requests.
     std::unique_ptr<std::uint8_t[]> ring;
     std::size_t capacity=0;
@@ -85,6 +85,9 @@ struct RangeStream::State
     // For the rate line: bytes fetched and reads that found the ring empty.
     std::uint64_t fetched = 0;
     int starved = 0;
+    // Contiguous valid bytes immediately before head. These occupy spare
+    // ring space only and never reduce the forward read-ahead capacity.
+    std::size_t rewind_bytes = 0;
     std::size_t head = 0;
     std::size_t count = 0;
     std::int64_t position = 0;
@@ -108,6 +111,7 @@ struct RangeStream::State
             data += run;
             length -= run;
             count += run;
+            rewind_bytes = std::min(rewind_bytes, capacity - count);
             tail = (tail + run) % capacity;
         }
     }
@@ -116,6 +120,7 @@ struct RangeStream::State
     {
         head = (head + length) % capacity;
         count -= length;
+        rewind_bytes += length;
         position += static_cast<std::int64_t>(length);
     }
 };
@@ -563,7 +568,19 @@ std::int64_t RangeStream::seek(std::int64_t offset, int whence)
     if (target < 0)
         return AVERROR(EINVAL);
 
-    if (target >= state.position && target <= state.fetch_offset())
+    if (target < state.position &&
+        state.position - target <= static_cast<std::int64_t>(state.rewind_bytes))
+    {
+        // The fetch offset is unchanged, so an in-flight response is still valid.
+        const auto back = static_cast<std::size_t>(state.position - target);
+        state.head = (state.head + state.capacity - back) % state.capacity;
+        state.rewind_bytes -= back;
+        state.position = target;
+        state.count += back;
+        state.error = 0;
+        state.error_text.clear();
+    }
+    else if (target >= state.position && target <= state.fetch_offset())
     {
         state.drop(static_cast<std::size_t>(target - state.position)); // already fetched
         // A seek is how the player asks for the sound again after it stopped:
@@ -576,6 +593,7 @@ std::int64_t RangeStream::seek(std::int64_t offset, int whence)
     else
     {
         ++state.generation;
+        state.rewind_bytes = 0;
         state.head = 0;
         state.count = 0;
         state.position = target;
@@ -584,6 +602,12 @@ std::int64_t RangeStream::seek(std::int64_t offset, int whence)
     }
     state.changed.notify_all();
     return target;
+}
+
+std::size_t RangeStream::available() const
+{
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return state_->count;
 }
 
 int RangeStream::read_cb(void *opaque, std::uint8_t *buffer, int size)

@@ -7,6 +7,7 @@
 // over, draws the transport controls and mirrors their commands onto the
 // player. Circle leaves (and closes the player through the app).
 
+#include "ui/prompts.hpp"
 #include "app/player_screen.hpp"
 #include "app/icons.hpp"
 #include "app/recovery.hpp"
@@ -1044,7 +1045,7 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
         if (watching && prefs.focus_preload && !next_preloaded_ && !sleep_at_end_ &&
             (prefs.playback_mode == 0 || prefs.playback_mode == 4) &&
             !(prefs.loop_shorts && texture_height_ > texture_width_) &&
-            left >= 4 && left <= 20 && healthy_s_ > 3 && player_->buffered_s() > .5)
+            left >= 4 && left <= 20 && healthy_s_ > 3 && (player_->download_ahead_s() >= 2.0 || player_->buffered_s() > .5))
         {
             const auto *next = next_suggestion();
             if (next && next->video_id.size() == 11 && !next->is_playlist() && !next->live && !next->short_form)
@@ -1241,7 +1242,7 @@ void PlayerScreen::update(const InputFrame &input, float dt, ui::Feedback &feedb
         const yt::StoryboardFrame frame = storyboard_.frame_at(chrome_.preview_time());
         const auto texture=context_.thumbs.texture(frame.url,4);
         // Keep the requested sheet first. Look ahead only across a sheet boundary.
-        if(texture && settings.focus_preload && player_->buffered_s()>.5)
+        if(texture && settings.focus_preload && (player_->download_ahead_s() >= 2.0 || player_->buffered_s()>.5))
         {
             const double t=chrome_.preview_time();
             const auto neighbor=storyboard_.frame_at(std::max(0.,t+(t<player_->clock_s() ? -15. : 15.)));
@@ -2693,7 +2694,7 @@ void PlayerScreen::draw_dashboard(Frame &frame) const
 {
     if (!dashboard || !player_) return;
     auto &list=frame.overlay;
-    list.rounded_rect({94,62,584,364},22,gfx::Color::rgb(0x101217,.96f));
+    list.rounded_rect({94,62,584,544},22,gfx::Color::rgb(0x101217,.96f));
     ui::text(list,context_.fonts.semibold,"Playback performance",126,115,31,gfx::Color::rgb(0xffffff));
     char value[128];
     float y=164;
@@ -2707,7 +2708,19 @@ void PlayerScreen::draw_dashboard(Frame &frame) const
     metric("First frame upload");
     std::snprintf(value,sizeof value,"%s   %dp",player_->decoder_name(),player_->source_height()>0 ? player_->source_height() : texture_height_);
     metric("Decoder");
-    std::snprintf(value,sizeof value,"%.2f s",player_->buffered_s()); metric("Buffered ahead");
+    std::snprintf(value,sizeof value,"%.2f s",player_->buffered_s()); metric("Decoded ahead");
+    const double ahead = player_->download_ahead_s();
+    if (ahead >= 0) std::snprintf(value,sizeof value,"%.2f s",ahead);
+    else std::snprintf(value,sizeof value,"Unavailable");
+    metric("Download ahead (estimate)");
+    const int audio_ms = player_->audio_buffer_ms();
+    if (audio_ms >= 0) std::snprintf(value,sizeof value,"%d ms",audio_ms);
+    else std::snprintf(value,sizeof value,"Inactive");
+    metric("Audio buffer");
+    std::snprintf(value,sizeof value,"%d",player_->audio_restarts()); metric("Audio recovery attempts");
+    if (player_->last_seek_ms() >= 0) std::snprintf(value,sizeof value,"%d ms",player_->last_seek_ms());
+    else std::snprintf(value,sizeof value,"—");
+    metric("Last seek to picture");
     std::snprintf(value,sizeof value,"%u   /   %.1f s",interruptions,buffering_seconds); metric("Waits / total time");
     std::snprintf(value,sizeof value,"%llu",static_cast<unsigned long long>(player_->dropped_frames())); metric("Dropped frames");
     std::snprintf(value,sizeof value,"%.2f ms",update_count_ ? update_us_/1000./update_count_ : 0.); metric("Average player update");
@@ -2873,17 +2886,19 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
         if (!needs_login && !context.settings.audio_only)
         {
             const int cap = recovery_height(codec_choice().max_height);
-            const std::string action = "Square   ·   Try automatic formats up to " + std::to_string(cap) + "p";
+            const std::string action = "Try automatic formats up to " + std::to_string(cap) + "p";
             canvas.list.rounded_rect({697.0f,651.0f,526.0f,58.0f},29.0f,gfx::Color::rgb(0x303030));
-            ui::text(canvas.list, context.fonts.semibold, action,960.0f,688.0f,23.0f,
+            ui::prompts(canvas.list, context.fonts.semibold,false,{{ui::ActionKey::square,action}},960.0f,688.0f,23.0f,
                      gfx::Color::rgb(0xffffff),gfx::Align::center);
         }
-        std::string hint=context.settings.swap_confirm ? "Circle   " : "Cross   ";
-        hint+=needs_login ? "Sign in" : "Retry";
-        if(!needs_login && denied && !context_.service.signed_in()) hint+="      Triangle   Sign in";
-        hint+=context.settings.swap_confirm ? "      Cross   Back" : "      Circle   Back";
-        ui::text(canvas.list, context.fonts.regular, hint, gfx::kVirtualWidth * 0.5f, 625.0f, 24.0f,
-                 gfx::Color::rgb(0xe4e4e4), gfx::Align::center);
+        const auto row = [&](std::initializer_list<ui::Prompt> items) {
+            ui::prompts(canvas.list, context.fonts.regular, context.settings.swap_confirm,
+                        items, gfx::kVirtualWidth*.5f,625,24,gfx::Color::rgb(0xe4e4e4),gfx::Align::center);
+        };
+        if (!needs_login && denied && !context_.service.signed_in())
+            row({{ui::ActionKey::confirm,"Retry"},{ui::ActionKey::triangle,"Sign in"},{ui::ActionKey::back,"Back"}});
+        else
+            row({{ui::ActionKey::confirm,needs_login ? "Sign in" : "Retry"},{ui::ActionKey::back,"Back"}});
         return;
     }
 
@@ -2935,11 +2950,14 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
         const gfx::Rect pill{slow ? 715.f : 802.f, 506, slow ? 490.f : 316.f, 68};
         canvas.list.rounded_rect(pill, 34, gfx::Color::rgb(0x101010, 0.90f));
         canvas.list.arc(pill.x+38, 540, 14, 4, wait_s * 5, 4.5f, gfx::Color::rgb(0xff203d));
-        ui::text(canvas.list, context.fonts.semibold,
-                 slow ? "Waiting " + std::to_string(static_cast<int>(wait_s)) +
-                        "s    ·    Square to retry" :
-                        (texture_ == 0 ? "Preparing video" : "Buffering"),
-                 982, 549, 26, gfx::Color::rgb(0xffffff), gfx::Align::center);
+        if (slow)
+            ui::prompts(canvas.list, context.fonts.semibold,false,
+                        {{ui::ActionKey::none,"Waiting " + std::to_string(static_cast<int>(wait_s)) + "s"},
+                         {ui::ActionKey::square,"Retry"}},
+                        982,549,26,gfx::Color::rgb(0xffffff),gfx::Align::center);
+        else
+            ui::text(canvas.list, context.fonts.semibold, texture_ == 0 ? "Preparing video" : "Buffering",
+                     982,549,26,gfx::Color::rgb(0xffffff),gfx::Align::center);
     }
     draw_captions(canvas, context);
 
@@ -3105,15 +3123,15 @@ void PlayerScreen::draw(const Context &context, Frame &frame) const
     {
         // The skip offer while the controls are away (they carry their own
         // "Skip" button): bottom right, Triangle skips.
-        const std::string text = "Triangle  Skip " + sponsor_here_;
+        const std::string text = "Skip " + sponsor_here_;
         constexpr float kSize = 26.0f;
         const float width = (context.fonts.semibold.font != nullptr
                                  ? context.fonts.semibold.font->measure(text, kSize)
                                  : 14.0f * static_cast<float>(text.size())) +
-                            48.0f;
+                            48.0f + kSize*1.35f;
         const gfx::Rect pill{1824.0f - width, 940.0f, width, 58.0f};
         canvas.list.rounded_rect(pill, 29.0f, gfx::Color::rgb(0x000000, 0.75f));
-        ui::text(canvas.list, context.fonts.semibold, text, pill.x + 24.0f, pill.y + 40.0f, kSize,
+        ui::prompts(canvas.list, context.fonts.semibold,false,{{ui::ActionKey::triangle,text}}, pill.x + 24.0f, pill.y + 40.0f, kSize,
                  gfx::Color::rgb(0xf1f1f1));
     }
 }

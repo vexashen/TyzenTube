@@ -2,6 +2,7 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ui/prompts.hpp"
 #include "app/app.hpp"
 #include "app/icons.hpp"
 #include "app/home_screen.hpp"
@@ -1518,9 +1519,9 @@ void App::draw_prompt(ui::Canvas &canvas) const
             : prompt_text_,
         field.x + 24.0f, field.cy() + 12.0f, 34.0f, gfx::Color::rgb(0xffffff));
     prompt_keys_.draw(canvas);
-    ui::text(list, fonts_.regular,
-             group ? "Done creates the group   Circle cancels"
-                   : "Done creates the playlist   Circle cancels",
+    ui::prompts(list, fonts_.regular, settings_.swap_confirm,
+             {{ui::ActionKey::none,group ? "Done creates the group" : "Done creates the playlist"},
+              {ui::ActionKey::back,"Cancel"}},
              560.0f, 1030.0f, 22.0f, gfx::Color::rgb(0x9e9e9e));
 }
 
@@ -2011,7 +2012,7 @@ void App::draw_diagnostics(ui::Canvas &canvas) const
         metric("Previous exit",interrupted_ ? "Interrupted" : "No marker");
         metric("Settings",recovered_settings_ ? "Recovered" : "Normal");
         metric("Session marker",session_marked_ ? "Saved" : "Unavailable");
-        ui::text(list,fonts_.regular,"Triangle uploads the report for QR sharing",qr_x+18,y+18,19,gfx::Color::rgb(0xffabb9));
+        ui::prompts(list,fonts_.regular,false,{{ui::ActionKey::triangle,"Upload report for QR sharing"}},qr_x+18,y+18,19,gfx::Color::rgb(0xffabb9));
     }
     else if (diag_texture_ != 0)
     {
@@ -2031,7 +2032,7 @@ void App::draw_diagnostics(ui::Canvas &canvas) const
                           i18n::tr("It is in yt.log too."),
                       qr_x, qr_y, 24.0f, tw, 34.0f, gfx::Color::rgb(0xff8a80), 10);
     }
-    ui::text(list, fonts_.regular, i18n::tr("Circle: close   Up/Down: scroll   Square: run again"),
+    ui::prompts(list, fonts_.regular, settings_.swap_confirm, {{ui::ActionKey::back,i18n::tr("Close")},{ui::ActionKey::none,i18n::tr("Up/Down: scroll")},{ui::ActionKey::square,i18n::tr("Run again")}},
              box.x + 50.0f, box.y + box.h - 40.0f, 24.0f, gfx::Color::rgb(0x9a9a9a));
 }
 
@@ -2093,7 +2094,7 @@ void App::draw_log_qr(ui::Canvas &canvas) const
             ui::text(list, fonts_.semibold, i18n::tr("Sent to the phone"), tx, box.y + 520.0f,
                      26.0f, gfx::Color::rgb(0x81c995));
     }
-    ui::text(list, fonts_.regular, i18n::tr("Circle: close"), tx, box.y + box.h - 50.0f, 22.0f,
+    ui::prompts(list, fonts_.regular, settings_.swap_confirm, {{ui::ActionKey::back,i18n::tr("Close")}}, tx, box.y + box.h - 50.0f, 22.0f,
              gfx::Color::rgb(0x777777));
 }
 
@@ -2101,7 +2102,7 @@ void App::draw_log_qr(ui::Canvas &canvas) const
 // (Circle carries on without one); with accounts, "Who's watching?".
 void App::decide_start()
 {
-    if (start_decided_ || touring_ || clock_ < 1.0f)
+    if (start_decided_ || touring_ || clock_ < 0.20f)
         return;
     start_decided_ = true;
     if (!settings_.start_screen)
@@ -2154,8 +2155,8 @@ void App::draw_welcome(ui::Canvas &canvas) const
     ui::text(list,fonts_.semibold,welcome_pick_ ? "Link your account using a code on your phone." :
         "You can sign in later from Settings.",166,690,25,soft);
     list.rounded_rect({166,758,810,2},1,ink.with_alpha(.17f));
-    ui::text(list,fonts_.semibold,settings_.swap_confirm ? "Circle   Select" : "Cross   Select",166,829,25,ink);
-    ui::text(list,fonts_.semibold,settings_.reduced_motion ? "Square   Reduced motion on" : "Square   Reduced motion off",432,829,25,pink);
+    ui::prompts(list,fonts_.semibold,settings_.swap_confirm,{{ui::ActionKey::confirm,"Select"}},166,829,25,ink);
+    ui::prompts(list,fonts_.semibold,false,{{ui::ActionKey::square,settings_.reduced_motion ? "Reduced motion on" : "Reduced motion off"}},432,829,25,pink);
     ui::text(list,fonts_.regular,"Independent PS5 homebrew. Some videos require a YouTube account.",166,910,23,soft);
 }
 
@@ -2263,7 +2264,7 @@ void App::draw_picker(ui::Canvas &canvas) const
             focused ? gfx::Color::rgb(0xffffff) : gfx::Color::rgb(0xaaaaaa), gfx::Align::center);
         x += kTile + kGap;
     }
-    ui::text(list, fonts_.regular, "Cross: choose   Circle: keep the current account",
+    ui::prompts(list, fonts_.regular, settings_.swap_confirm, {{ui::ActionKey::confirm,"Choose"},{ui::ActionKey::back,"Keep the current account"}},
              gfx::kVirtualWidth * 0.5f, 940.0f, 22.0f, gfx::Color::rgb(0x777777),
              gfx::Align::center);
 }
@@ -3443,7 +3444,9 @@ void App::draw_queue()
         ui::text(list,fonts_.semibold,fonts_.semibold.font->fit(play_queue_[i].title,28,990),492,y+47,28,white);
     }
     list.rounded_rect({414,849,1092,2},1,white.with_alpha(.1f));
-    ui::text(list,fonts_.regular,"Confirm   Play now       L1 / R1   Move       Square   Remove       R3   Close",416,900,25,muted);
+    ui::prompts(list,fonts_.regular,settings_.swap_confirm,
+                {{ui::ActionKey::confirm,"Play now"},{ui::ActionKey::none,"L1 / R1   Move"},
+                 {ui::ActionKey::square,"Remove"},{ui::ActionKey::none,"R3   Close"}},416,900,25,muted);
 }
 
 void App::draw_screen()
@@ -3486,7 +3489,9 @@ void App::draw_screen()
         screens_[kHomeScreen]->draw(context_,frame_);
         if (!glow_layout(settings_)) frame_.scene.pop_transform();
         frame_.scene.rounded_rect({130,986,924,58},23,gfx::Color::rgb(0x090b10,.96f));
-        ui::text(frame_.scene,fonts_.semibold,"L1 / R1   Move       Triangle   Size       Square   Add       R3   Queue",160,1025,23,gfx::Color::rgb(0xdddddd));
+        ui::prompts(frame_.scene,fonts_.semibold,false,
+                    {{ui::ActionKey::none,"L1 / R1   Move"},{ui::ActionKey::triangle,"Size"},
+                     {ui::ActionKey::square,"Add"},{ui::ActionKey::none,"R3   Queue"}},160,1025,23,gfx::Color::rgb(0xdddddd));
         play.draw_mini(frame_);
     }
     else

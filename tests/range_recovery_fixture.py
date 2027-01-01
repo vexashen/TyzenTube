@@ -24,4 +24,5 @@ with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     subprocess.run([sys.argv[1],f'http://127.0.0.1:{server.server_port}'],check=True,timeout=22)
     assert requests['/recover'][:4]==[0,77123,77123,77123], requests
+    assert not any(len(data)-65536 <= off < len(data) for off in requests['/recover']), requests
     assert len(requests['/empty'])==7,requests

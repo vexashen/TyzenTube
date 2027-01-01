@@ -38,6 +38,9 @@ class RangeStream
     // AVERROR (AVERROR_HTTP_FORBIDDEN for a 403) with `error` describing it.
     int start(std::string *error);
 
+    // Contiguous downloaded bytes beyond the demuxer's read position.
+    std::size_t available() const;
+
     // AVIOContext callbacks.
     int read(std::uint8_t *buffer, int size);
     std::int64_t seek(std::int64_t offset, int whence);

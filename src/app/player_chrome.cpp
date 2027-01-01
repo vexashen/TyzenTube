@@ -288,7 +288,7 @@ PlayerChrome::Command PlayerChrome::seek_by(double seconds)
     seek_target_ = std::max(0.0, target);
     seek_hold_ = 1.2f;
     // The bar moves now; the video follows once the presses stop.
-    seek_pending_ = seek_streak_ == 0 ? 0.16f : 0.28f;
+    seek_pending_ = seek_streak_ == 0 ? 0.12f : 0.24f;
     return Command::none;
 }
 

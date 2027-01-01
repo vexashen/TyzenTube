@@ -218,9 +218,13 @@ class ToolTests(unittest.TestCase):
                 {"eboot.bin", "sce_sys", "sce_sys/param.json", "assets", "assets/x.txt"},
             )
 
+    @unittest.skipUnless((ROOT / ".github/workflows/release.yml").exists(),
+                         "Source-only archive excludes GitHub automation")
     def test_automation_builds_the_zip_only(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertIn("python3 tools/package-tyzen.py", workflow)
+        self.assertIn("cat staging/release-parts/part-*", workflow)
+        self.assertIn("ZIP=PPSA97425.zip", workflow)
+        self.assertLess(workflow.index("sha256sum -c -"), workflow.index("uses: actions/upload-artifact"))
         self.assertIn("sha256sum -c -", workflow)
         self.assertLess(workflow.index("python3 release/check-record.py"),
                         workflow.index("uses: actions/upload-artifact"))
@@ -245,6 +249,8 @@ class ToolTests(unittest.TestCase):
         self.assertIn('make -C "$root" --no-print-directory app\n', deploy)
         self.assertNotIn("$format", deploy)
 
+    @unittest.skipUnless((ROOT / ".github/workflows/release.yml").exists(),
+                         "Source-only archive excludes GitHub automation")
     def test_release_job_never_replaces_published_files(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertNotIn("--clobber", workflow)
@@ -252,6 +258,8 @@ class ToolTests(unittest.TestCase):
         self.assertLess(workflow.index("gh release view"), workflow.index("gh release create"))
         self.assertIn("cancel-in-progress: false", workflow)
 
+    @unittest.skipUnless((ROOT / ".github/workflows/release.yml").exists(),
+                         "Source-only archive excludes GitHub automation")
     def test_release_permissions_are_isolated(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         package, publish = workflow.split("  publish:\n")
@@ -306,3 +314,4 @@ class ToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -6,6 +6,7 @@
 // Copyright (C) 2026 BlackBearReloaded
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ui/prompts.hpp"
 #include "app/search_screen.hpp"
 
 #include "app/theme.hpp"
@@ -1058,8 +1059,8 @@ void SearchScreen::draw(const Context &context, Frame &frame) const
         ui::text(canvas.list,context.fonts.display,"Search",kContentX,106,43,gfx::Color::rgb(0xfffafc));
         if (spot_ != Spot::keyboard && spot_ != Spot::suggestions)
         {
-            const auto filters = summary.empty() ? std::string("Triangle   Filters") : "Filters   "+summary;
-            ui::text(canvas.list,context.fonts.semibold,context.fonts.semibold.font->fit(filters,23,980),
+            const auto filters = summary.empty() ? std::string("Filters") : "Filters   "+summary;
+            ui::prompts(canvas.list,context.fonts.semibold,false,{{ui::ActionKey::triangle,context.fonts.semibold.font->fit(filters,23,945)}},
                      kContentX+212,102,23,gfx::Color::rgb(0xff92a2));
         }
     }

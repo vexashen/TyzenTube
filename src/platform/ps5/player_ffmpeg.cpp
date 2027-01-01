@@ -133,8 +133,7 @@ constexpr int kMaxConsecutiveErrors = 3;
 // kMaxConsecutiveErrors, because such a read is classified as retryable: a
 // dead host would otherwise hold the frame thread at ~1 fps forever.
 constexpr int kMaxStallReads = 4;
-// How often one video's sound is restarted after it stopped before the end.
-constexpr int kMaxAudioRecoveries = 12;
+
 // Software AV1 on this CPU is far slower than real time, so a handful of
 // packets proves nothing: during open() the decoder gets this many access units
 // and this long before "no frames" is a verdict. The console has no AV1
@@ -1070,6 +1069,17 @@ class FfmpegPlayer final : public Player
     }
     const char *decoder_name() const override { return hardware_active_ ? "Hardware" : "Software"; }
     double buffered_s() const override;
+    double download_ahead_s() const override {
+        if (!video_.range || !video_.format || live_) return -1;
+        auto rate = video_.format->bit_rate;
+        if (rate <= 0 && video_.stream) rate = video_.stream->codecpar->bit_rate;
+        return downloaded_seconds(video_.range->available(),rate);
+    }
+    int last_seek_ms() const override { return seek_ms_; }
+    int audio_restarts() const override { return restarts_; }
+    int audio_buffer_ms() const override {
+        return sink_ && audio_active_ ? static_cast<int>(sink_->buffered()*1000ULL/kOutputRate) : -1;
+    }
     std::uint64_t dropped_frames() const override
     {
         return video_frames_dropped_.load();
@@ -1212,6 +1222,9 @@ class FfmpegPlayer final : public Player
     bool priming_ = false;
     std::chrono::steady_clock::time_point priming_since_{};
     BufferPolicy policy_;
+    std::int64_t seeking_since_ = 0;
+    int seek_ms_ = -1, restarts_ = 0;
+    bool reset_sound(double seconds);
     int prime_ms_ = 180;
     bool seeded_open_ = false;
     void start_priming(bool seek = false, bool seeded = false)
@@ -1219,7 +1232,7 @@ class FfmpegPlayer final : public Player
         if (sink_ == nullptr || !audio_active_)
             return;
         policy_.dry = policy_.stable = 0;
-        prime_ms_ = policy_.target(live_, seek, seeded);
+        prime_ms_ = policy_.initial_ms(live_, seek, seeded, download_ahead_s());
         priming_ = true;
         priming_since_ = std::chrono::steady_clock::now();
         sink_->set_paused(true);
@@ -1246,7 +1259,7 @@ class FfmpegPlayer final : public Player
     // to it (none at 1x).
     double speed_ = 1.0;
     // Times this video's sound was brought back after it stopped early.
-    int audio_recoveries_ = 0;
+    AudioRecovery recovery_;
     AVFilterGraph *tempo_graph_ = nullptr;
     AVFilterContext *tempo_src_ = nullptr;
     AVFilterContext *tempo_sink_ = nullptr;
@@ -1406,7 +1419,8 @@ bool FfmpegPlayer::open(const std::string &video_url, const std::string &audio_u
     release();
     error_.clear();
     sink_ = sink;
-    audio_recoveries_ = 0;
+    recovery_ = {};
+    seeking_since_ = 0; seek_ms_ = -1; restarts_ = 0;
     if (sink_ != nullptr)
         sink_->set_paused(false);
 
@@ -1891,23 +1905,23 @@ void FfmpegPlayer::update()
     update_deadline_us_.store(start_us + kUpdateBudgetUs);
     if (!paused_)
     {
+        // A slow keyframe read can consume the whole update budget. Give a
+        // nearly empty VOD sink a small head start without doubling packet work.
+        const int early = audio_active_ && sink_ && sound_first(live_, sink_->buffered(), kOutputRate)
+                        ? std::min<int>(4, kAudioPacketsPerUpdate) : 0;
+        if (early) pump_audio(early);
         pump_video(hardware_active_ ? kHardwarePacketsPerUpdate : kVideoPacketsPerUpdate);
-        if (audio_active_)
+        if (audio_active_ && (!early || !out_of_time()))
+            pump_audio(kAudioPacketsPerUpdate - early);
+        if (audio_active_ && audio_.drained && duration_s() > 0.0 &&
+            clock_ < duration_s() - 5.0 && recovery_.retry())
         {
-            pump_audio(kAudioPacketsPerUpdate);
-        }
-        if (audio_active_ && audio_.drained && audio_recoveries_ < kMaxAudioRecoveries &&
-            duration_s() > 0.0 && clock_ < duration_s() - 5.0)
-        {
-            // The sound stopped well before the end: a stalled or refused
-            // read, not the end of the stream. Start both streams over at the
-            // clock (the range reader asks again, the decoders restart) rather
-            // than playing the rest of the video silent.
-            ++audio_recoveries_;
-            log::line("ffmpeg: audio stopped at %.1fs of %.1fs, restarting it (%d)", clock_,
-                      duration_s(), audio_recoveries_);
-            audio_.drained = false;
-            seek(clock_);
+            // The tracks have separate demuxers. Preserve the picture queue and
+            // hardware decoder on a sound-only failure.
+            ++restarts_;
+            log::line("ffmpeg: audio recovery %d at %.2fs", recovery_.attempts, clock_);
+            if (reset_sound(clock_)) start_priming(true);
+            else seek(clock_);
         }
         if (live_ && audio_active_ && !audio_.drained && !priming_ && audio_frames_written_ == 0 &&
             std::chrono::steady_clock::now() - priming_since_ > std::chrono::seconds(8))
@@ -3188,6 +3202,10 @@ bool FfmpegPlayer::present_due_picture()
     exposed_buffer_ = video_queue_.front().buffer;
     exposed_pts_ = pts;
     video_queue_.pop();
+    if (seeking_since_) {
+        seek_ms_ = static_cast<int>((now_us()-seeking_since_)/1000);
+        seeking_since_ = 0;
+    }
     picture_presented_ = true;
     late_drop_run_ = 0;
 
@@ -3444,6 +3462,7 @@ void FfmpegPlayer::push_audio(const float *stereo, std::size_t frames)
         note_audio_silence("no sink to write to");
     }
     audio_frames_written_ += written;
+    recovery_.wrote(written,kOutputRate);
     if (!audio_first_write_logged_)
     {
         // The one line that proves the decoded audio really reaches the sink;
@@ -3506,6 +3525,7 @@ bool FfmpegPlayer::flush_carry()
     }
     const std::size_t written = sink_->write(carry_.get(), carry_frames_);
     audio_frames_written_ += written;
+    recovery_.wrote(written,kOutputRate);
     if (written >= carry_frames_)
     {
         carry_frames_ = 0;
@@ -3578,6 +3598,52 @@ VideoFrameView FfmpegPlayer::poll_frame()
     return view;
 }
 
+static bool seek_track(Demuxer &d, double seconds)
+{
+    const std::int64_t timestamp =
+        static_cast<std::int64_t>(seconds * static_cast<double>(AV_TIME_BASE));
+    // Clear stale AVIO failures before retrying a previously drained input.
+    if (auto *io = d.format->pb) {
+        io->eof_reached = 0;
+        io->error = 0;
+    }
+    if (avformat_seek_file(d.format,-1,INT64_MIN,timestamp,timestamp,AVSEEK_FLAG_BACKWARD) >= 0)
+        return true;
+    const auto ticks = av_rescale_q(timestamp, AVRational{1,AV_TIME_BASE},d.stream->time_base);
+    return av_seek_frame(d.format,d.stream_index,ticks,AVSEEK_FLAG_BACKWARD) >= 0;
+}
+
+bool FfmpegPlayer::reset_sound(double seconds)
+{
+    if (audio_.format != nullptr)
+    {
+        const bool positioned = seek_track(audio_,seconds);
+        if (!positioned) log::line("ffmpeg: audio seek failed at %.2fs", seconds);
+        avcodec_flush_buffers(audio_.codec);
+        audio_.eof = false;
+        audio_.drained = !positioned;
+        audio_.stalled_reads = 0; // a fresh start: old stalls must not end it at once
+        audio_.consecutive_errors = 0;
+    }
+    if (swr_ != nullptr)
+    {
+        swr_close(swr_);
+        swr_init(swr_);
+    }
+
+    carry_frames_ = 0;
+    audio_frames_written_ = 0;
+    audio_base_s_ = seconds;
+    build_tempo(); // a fresh graph: nothing stretched before the seek is left in it
+    audio_seek_target_ = audio_.format != nullptr ? seconds : -1.0;
+    if (sink_ != nullptr)
+    {
+        sink_->drain();
+    }
+
+    return audio_.format && !audio_.drained;
+}
+
 void FfmpegPlayer::seek(double seconds)
 {
     if (!running_)
@@ -3595,13 +3661,13 @@ void FfmpegPlayer::seek(double seconds)
     {
         seconds = 0.0;
     }
-    const std::int64_t timestamp =
-        static_cast<std::int64_t>(seconds * static_cast<double>(AV_TIME_BASE));
-
+    const auto requested = now_us();
     if (video_.format != nullptr)
     {
-        avformat_seek_file(video_.format, -1, INT64_MIN, timestamp, INT64_MAX,
-                           AVSEEK_FLAG_BACKWARD);
+        if (!seek_track(video_,seconds)) {
+            log::line("ffmpeg: video seek failed at %.2fs", seconds);
+            return;
+        }
         if (avcodec_is_open(video_.codec)) avcodec_flush_buffers(video_.codec);
         if (hardware_active_)
         {
@@ -3623,16 +3689,9 @@ void FfmpegPlayer::seek(double seconds)
         video_.stalled_reads = 0; // a fresh start: old stalls must not end it at once
         video_.consecutive_errors = 0;
     }
-    if (audio_.format != nullptr)
-    {
-        avformat_seek_file(audio_.format, -1, INT64_MIN, timestamp, INT64_MAX,
-                           AVSEEK_FLAG_BACKWARD);
-        avcodec_flush_buffers(audio_.codec);
-        audio_.eof = false;
-        audio_.drained = false;
-        audio_.stalled_reads = 0; // a fresh start: old stalls must not end it at once
-        audio_.consecutive_errors = 0;
-    }
+    seeking_since_ = requested;
+    seek_ms_ = -1;
+    reset_sound(seconds);
     if (sws_ != nullptr)
     {
         sws_freeContext(sws_);
@@ -3642,24 +3701,8 @@ void FfmpegPlayer::seek(double seconds)
         av_frame_free(&sws_dst_);
     sws_src_w_ = sws_src_h_ = sws_dst_w_ = sws_dst_h_ = 0;
     sws_src_format_ = -1;
-    if (swr_ != nullptr)
-    {
-        swr_close(swr_);
-        swr_init(swr_);
-    }
-
-    carry_frames_ = 0;
-    audio_frames_written_ = 0;
-    audio_base_s_ = seconds;
-    build_tempo(); // a fresh graph: nothing stretched before the seek is left in it
-    audio_seek_target_ = audio_.format != nullptr ? seconds : -1.0;
     video_seek_target_ = video_.format != nullptr ? seconds : -1.0;
     video_seek_skipped_ = 0;
-    if (sink_ != nullptr)
-    {
-        sink_->drain();
-    }
-
     std::size_t dropped = 0;
     while (!video_queue_.empty())
     {
